@@ -61,13 +61,17 @@ jobs:
             CLANG_TRIPLE="aarch64-linux-gnu-" \
             CROSS_COMPILE="aarch64-linux-gnu-" \
             CROSS_COMPILE_ARM32="arm-linux-gnueabi-" \
-            Image.gz
+            Image.gz dtbs
 
       - name: Package AnyKernel3 Zip
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git -b master AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
           cp out/arch/arm64/boot/Image.gz AnyKernel3/
+          cp out/arch/arm64/boot/dts/vendor/oplus/kona-instantnoodle-overlay.dtbo AnyKernel3/
+          curl -fsSL --max-time 60 'https://android.googlesource.com/platform/system/libufdt/+/refs/heads/master/utils/src/mkdtboimg.py?format=TEXT' | base64 -d > mkdtboimg.py
+          python3 mkdtboimg.py create AnyKernel3/dtbo.img --page_size=2048 AnyKernel3/kona-instantnoodle-overlay.dtbo
+          rm -f AnyKernel3/kona-instantnoodle-overlay.dtbo mkdtboimg.py
           sed -i -E 's|^do\.devicecheck=.*|do.devicecheck=0;|I' AnyKernel3/anykernel.sh
           sed -i -E 's|^BLOCK=.*|BLOCK=boot;|I' AnyKernel3/anykernel.sh
           sed -i -E 's|^IS_SLOT_DEVICE=.*|IS_SLOT_DEVICE=auto;|I' AnyKernel3/anykernel.sh
