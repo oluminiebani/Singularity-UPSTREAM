@@ -11,7 +11,9 @@
 **   Qianxu         2020/04/23        1.0           Build this moudle
 ******************************************************************/
 
+#include <linux/compiler.h>
 #include <linux/mutex.h>
+#include <linux/jiffies.h>
 #include "dsi_display.h"
 #include "oplus_dsi_support.h"
 #include "oplus_onscreenfingerprint.h"
@@ -22,6 +24,7 @@
 #define FFLUPRARE 1
 #define BACKUPRATE 6
 #define FFL_PENDING_END 600
+#define FFL_TRIGGER_TIMEOUT_MS 10000
 #define FFL_EXIT_CONTROL 0
 #define FFL_TRIGGLE_CONTROL 1
 #define FFL_EXIT_FULLY_CONTROL 2
@@ -29,10 +32,28 @@
 bool oplus_ffl_trigger_finish = true;
 bool ffl_work_running = false;
 int is_ffl_enable = FFL_EXIT_CONTROL;
+static unsigned long oplus_ffl_trigger_start;
 struct task_struct *oplus_ffl_thread;
 struct kthread_worker oplus_ffl_worker;
 struct kthread_work oplus_ffl_work;
 static DEFINE_MUTEX(oplus_ffl_lock);
+
+bool oplus_ffl_trigger_in_progress(void)
+{
+	if (READ_ONCE(oplus_ffl_trigger_finish) ||
+	    READ_ONCE(is_ffl_enable) != FFL_TRIGGLE_CONTROL ||
+	    !READ_ONCE(ffl_work_running))
+		return false;
+
+	if (time_after(jiffies, READ_ONCE(oplus_ffl_trigger_start) +
+		       msecs_to_jiffies(FFL_TRIGGER_TIMEOUT_MS))) {
+		pr_err("ffl trigger timeout, reset finish flag\n");
+		WRITE_ONCE(oplus_ffl_trigger_finish, true);
+		return false;
+	}
+
+	return true;
+}
 
 void oplus_ffl_set(int enable)
 {
@@ -42,10 +63,11 @@ void oplus_ffl_set(int enable)
 
 	if (enable != is_ffl_enable) {
 		pr_debug("set_ffl_setting need change is_ffl_enable\n");
-		is_ffl_enable = enable;
+		WRITE_ONCE(is_ffl_enable, enable);
 		if ((is_ffl_enable == FFL_TRIGGLE_CONTROL) &&
 		    ffl_work_running) {
-			oplus_ffl_trigger_finish = false;
+			WRITE_ONCE(oplus_ffl_trigger_finish, false);
+			WRITE_ONCE(oplus_ffl_trigger_start, jiffies);
 			kthread_queue_work(&oplus_ffl_worker, &oplus_ffl_work);
 		}
 	}
@@ -163,7 +185,7 @@ void oplus_ffl_setting_thread(struct kthread_work *work)
 	mutex_lock(&display->panel->panel_lock);
 	system_backlight_target = display->panel->bl_config.bl_level;
 	dsi_panel_set_backlight(display->panel, system_backlight_target);
-	oplus_ffl_trigger_finish = true;
+	WRITE_ONCE(oplus_ffl_trigger_finish, true);
 	mutex_unlock(&display->panel->panel_lock);
 
 	rc = dsi_display_clk_ctrl(display->dsi_clk_handle, DSI_CORE_CLK,
@@ -178,9 +200,10 @@ void oplus_start_ffl_thread(void)
 {
 	mutex_lock(&oplus_ffl_lock);
 
-	ffl_work_running = true;
+	WRITE_ONCE(ffl_work_running, true);
 	if (is_ffl_enable == FFL_TRIGGLE_CONTROL) {
-		oplus_ffl_trigger_finish = false;
+		WRITE_ONCE(oplus_ffl_trigger_finish, false);
+		WRITE_ONCE(oplus_ffl_trigger_start, jiffies);
 		kthread_queue_work(&oplus_ffl_worker, &oplus_ffl_work);
 	}
 
@@ -191,8 +214,8 @@ void oplus_stop_ffl_thread(void)
 {
 	mutex_lock(&oplus_ffl_lock);
 
-	oplus_ffl_trigger_finish = true;
-	ffl_work_running = false;
+	WRITE_ONCE(oplus_ffl_trigger_finish, true);
+	WRITE_ONCE(ffl_work_running, false);
 	kthread_flush_worker(&oplus_ffl_worker);
 
 	mutex_unlock(&oplus_ffl_lock);
@@ -217,7 +240,7 @@ int oplus_ffl_thread_init(void)
 void oplus_ffl_thread_exit(void)
 {
 	if (oplus_ffl_thread) {
-		is_ffl_enable = FFL_EXIT_FULLY_CONTROL;
+		WRITE_ONCE(is_ffl_enable, FFL_EXIT_FULLY_CONTROL);
 		kthread_flush_worker(&oplus_ffl_worker);
 		kthread_stop(oplus_ffl_thread);
 		oplus_ffl_thread = NULL;

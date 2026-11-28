@@ -17,6 +17,8 @@
 
 void oplus_ffl_set(int enable);
 
+bool oplus_ffl_trigger_in_progress(void);
+
 void oplus_ffl_setting_thread(struct kthread_work *work);
 
 void oplus_start_ffl_thread(void);

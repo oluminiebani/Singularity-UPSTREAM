@@ -63,8 +63,6 @@ extern struct oplus_te_refcount te_refcount;
 extern int lcd_closebl_flag;
 /* Add for fingerprint silence*/
 extern int lcd_closebl_flag_fp;
-/* Add for ffl feature */
-extern bool oplus_ffl_trigger_finish;
 #endif
 
 #define to_dsi_display(x) container_of(x, struct dsi_display, host)
@@ -333,7 +331,7 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 #endif /* OPLUS_BUG_STABILITY */
 	panel->bl_config.bl_level = bl_lvl;
 #ifdef OPLUS_BUG_STABILITY
-	if (oplus_ffl_trigger_finish == false)
+	if (oplus_ffl_trigger_in_progress())
 		goto error;
 #endif /* OPLUS_BUG_STABILITY */
 
@@ -8529,8 +8527,6 @@ int dsi_display_enable(struct dsi_display *display)
 error_disable_panel:
 	(void)dsi_panel_disable(display->panel);
 error:
-	if (!rc)
-
 	mutex_unlock(&display->display_lock);
 
 #ifdef OPLUS_FEATURE_ADFR

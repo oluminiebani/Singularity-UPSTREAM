@@ -33,13 +33,17 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
-      - name: Switch to Stable V17 and Apply Touch Fix
+      - name: Switch to Stable V17 and Apply Touch/Display Fixes
         run: |
           git fetch --depth=1 https://github.com/The-Anomalist/Singularity.git refs/tags/V17:refs/tags/V17
           git checkout -f refs/tags/V17
           git submodule update --init --recursive
           git checkout origin/plasma -- drivers/input/touchscreen/oplus_touchscreen/Samsung/S6SY771/sec_drivers_s6sy771.c
           git checkout origin/plasma -- drivers/input/touchscreen/oplus_touchscreen/touchpanel_common_driver.c
+          git checkout origin/plasma -- arch/arm64/boot/dts/vendor/oplus/instantnoodle/dsi-panel-oplus19101samsung-amb655uv01-1080-2400-90fps.dtsi
+          git checkout origin/plasma -- techpack/display/msm/dsi/dsi_display.c
+          git checkout origin/plasma -- techpack/display/oplus/oplus_ffl.c
+          git checkout origin/plasma -- techpack/display/oplus/oplus_ffl.h
 
       - name: Build Kernel
         run: |
@@ -64,9 +68,9 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git -b master AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
           cp out/arch/arm64/boot/Image.gz AnyKernel3/
-          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
-          sed -i 's/block=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/block=boot;/g' AnyKernel3/anykernel.sh
-          sed -i 's/is_slot_device=0;/is_slot_device=auto;/g' AnyKernel3/anykernel.sh
+          sed -i -E 's|^do\.devicecheck=.*|do.devicecheck=0;|I' AnyKernel3/anykernel.sh
+          sed -i -E 's|^BLOCK=.*|BLOCK=boot;|I' AnyKernel3/anykernel.sh
+          sed -i -E 's|^IS_SLOT_DEVICE=.*|IS_SLOT_DEVICE=auto;|I' AnyKernel3/anykernel.sh
           cd AnyKernel3 && zip -r9 ../Singularity-OP8-TouchFix.zip *
 
       - name: Upload Kernel Artifact
