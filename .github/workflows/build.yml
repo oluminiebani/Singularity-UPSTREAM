@@ -96,7 +96,7 @@ jobs:
           assert count == 4
           assert page == 4096
           dt_size, dt_offset = struct.unpack('>2I', data[entries_offset:entries_offset + 8])
-          assert bytes.fromhex('390100001000026010') in data[dt_offset:dt_offset + dt_size]
+          assert bytes.fromhex('150100000000026010') in data[dt_offset:dt_offset + dt_size]
           print(f'raw dtbo ok: entries={count}, page={page}, size={total}')
           PY
           python3 avbtool.py add_hash_footer \
@@ -123,7 +123,7 @@ jobs:
           assert data[-64:-60] == b'AVBf'
           assert count == 4
           assert page == 4096
-          assert bytes.fromhex('390100001000026010') in data
+          assert bytes.fromhex('150100000000026010') in data
           print(f'final dtbo ok: size={len(data)}, original={total}')
           PY
           python3 avbtool.py info_image --image AnyKernel3/dtbo.img | tee dtbo-info.txt
