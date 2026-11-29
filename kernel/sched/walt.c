@@ -1050,13 +1050,13 @@ void set_window_start(struct rq *rq)
 unsigned int max_possible_efficiency = 1;
 unsigned int min_possible_efficiency = UINT_MAX;
 
-unsigned int sysctl_sched_conservative_pl = 1;
+unsigned int sysctl_sched_conservative_pl;
 unsigned int sysctl_sched_many_wakeup_threshold = WALT_MANY_WAKEUP_DEFAULT;
 
-#define INC_STEP 6
-#define DEC_STEP 3
-#define CONSISTENT_THRES 24
-#define INC_STEP_BIG 12
+#define INC_STEP 8
+#define DEC_STEP 2
+#define CONSISTENT_THRES 16
+#define INC_STEP_BIG 16
 /*
  * bucket_increase - update the count of all buckets
  *
@@ -2686,11 +2686,7 @@ DEFINE_RWLOCK(related_thread_group_lock);
  * sched_group_upmigrate need to be up-migrated if possible.
  */
 unsigned int __read_mostly sched_group_upmigrate = 20000000;
-/*
- * Promote thread groups before a cluster is completely saturated so
- * heterogenous systems can ramp into bigger clusters with less wakeup lag.
- */
-unsigned int __read_mostly sysctl_sched_group_upmigrate_pct = 85;
+unsigned int __read_mostly sysctl_sched_group_upmigrate_pct = 100;
 
 /*
  * Task groups, once up-migrated, will need to drop their aggregate
@@ -2698,11 +2694,7 @@ unsigned int __read_mostly sysctl_sched_group_upmigrate_pct = 85;
  * migrated.
  */
 unsigned int __read_mostly sched_group_downmigrate = 19000000;
-/*
- * Keep a small hysteresis band to avoid ping-pong while still allowing
- * groups to return to efficient clusters once sustained demand drops.
- */
-unsigned int __read_mostly sysctl_sched_group_downmigrate_pct = 75;
+unsigned int __read_mostly sysctl_sched_group_downmigrate_pct = 95;
 
 static inline
 void update_best_cluster(struct related_thread_group *grp,
@@ -3783,9 +3775,9 @@ EXPORT_SYMBOL(sched_set_refresh_rate);
 
 /* Migration margins */
 unsigned int sysctl_sched_capacity_margin_up[MAX_MARGIN_LEVELS] = {
-			[0 ... MAX_MARGIN_LEVELS-1] = 1126}; /* ~10% margin */
+			[0 ... MAX_MARGIN_LEVELS-1] = 1078}; /* ~5% margin */
 unsigned int sysctl_sched_capacity_margin_down[MAX_MARGIN_LEVELS] = {
-			[0 ... MAX_MARGIN_LEVELS-1] = 1280}; /* ~20% margin */
+			[0 ... MAX_MARGIN_LEVELS-1] = 1205}; /* ~15% margin */
 
 #ifdef CONFIG_PROC_SYSCTL
 static void sched_update_updown_migrate_values(bool up)

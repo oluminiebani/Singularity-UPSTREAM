@@ -38,6 +38,11 @@ jobs:
           git fetch --depth=1 https://github.com/The-Anomalist/Singularity.git refs/tags/V17:refs/tags/V17
           git checkout -f refs/tags/V17
           git submodule update --init --recursive
+          git checkout origin/plasma -- arch/arm64/configs/vendor/kona-perf_defconfig
+          git checkout origin/plasma -- drivers/cpufreq/Kconfig
+          git checkout origin/plasma -- kernel/sched/Makefile
+          git checkout origin/plasma -- kernel/sched/fair.c
+          git checkout origin/plasma -- kernel/sched/walt.c
           git checkout origin/plasma -- drivers/input/touchscreen/oplus_touchscreen/Samsung/S6SY771/sec_drivers_s6sy771.c
           git checkout origin/plasma -- drivers/input/touchscreen/oplus_touchscreen/touchpanel_common_driver.c
           git checkout origin/plasma -- arch/arm64/boot/dts/vendor/oplus/instantnoodle/dsi-panel-oplus19101samsung-amb655uv01-1080-2400-90fps.dtsi
@@ -67,18 +72,41 @@ jobs:
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git -b master AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
-          cp out/arch/arm64/boot/Image.gz AnyKernel3/
-          cp out/arch/arm64/boot/dts/vendor/oplus/kona-instantnoodle-overlay.dtbo AnyKernel3/
+          test -s out/arch/arm64/boot/Image.gz
+          for dtbo in kona-instantnoodle-overlay.dtbo kona-instantnoodlep-overlay.dtbo kona-kebab-overlay.dtbo kona-lemonades-overlay.dtbo; do
+            test -s "out/arch/arm64/boot/dts/vendor/oplus/$dtbo"
+            cp "out/arch/arm64/boot/dts/vendor/oplus/$dtbo" AnyKernel3/
+          done
           curl -fsSL --max-time 60 'https://android.googlesource.com/platform/system/libufdt/+/refs/heads/master/utils/src/mkdtboimg.py?format=TEXT' | base64 -d > mkdtboimg.py
-          python3 mkdtboimg.py create AnyKernel3/dtbo.img --page_size=2048 AnyKernel3/kona-instantnoodle-overlay.dtbo
-          rm -f AnyKernel3/kona-instantnoodle-overlay.dtbo mkdtboimg.py
+          python3 mkdtboimg.py create AnyKernel3/dtbo.img --page_size=4096 \
+            AnyKernel3/kona-instantnoodle-overlay.dtbo \
+            AnyKernel3/kona-instantnoodlep-overlay.dtbo \
+            AnyKernel3/kona-kebab-overlay.dtbo \
+            AnyKernel3/kona-lemonades-overlay.dtbo
+          python3 - <<'PY'
+          import pathlib
+          import struct
+
+          data = pathlib.Path('AnyKernel3/dtbo.img').read_bytes()
+          magic, total, header_size, entry_size, count, entries_offset, page, version = struct.unpack('>8I', data[:32])
+          assert magic == 0xd7b7ab1e
+          assert total == len(data)
+          assert count == 4
+          assert page == 4096
+          dt_size, dt_offset = struct.unpack('>2I', data[entries_offset:entries_offset + 8])
+          assert bytes.fromhex('390100001000026010') in data[dt_offset:dt_offset + dt_size]
+          print(f'dtbo ok: entries={count}, page={page}, size={total}')
+          PY
+          rm -f AnyKernel3/kona-*-overlay.dtbo mkdtboimg.py
+          sed -i -E 's|^kernel\.string=.*|kernel.string=Singularity OP8 Fixed by Anomalist;|I' AnyKernel3/anykernel.sh
           sed -i -E 's|^do\.devicecheck=.*|do.devicecheck=0;|I' AnyKernel3/anykernel.sh
           sed -i -E 's|^BLOCK=.*|BLOCK=boot;|I' AnyKernel3/anykernel.sh
           sed -i -E 's|^IS_SLOT_DEVICE=.*|IS_SLOT_DEVICE=auto;|I' AnyKernel3/anykernel.sh
-          cd AnyKernel3 && zip -r9 ../Singularity-OP8-TouchFix.zip *
+          cd AnyKernel3 && zip -r9 ../Singularity-OP8-Fixed.zip *
+          cd .. && sha256sum Singularity-OP8-Fixed.zip
 
       - name: Upload Kernel Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Singularity-OP8-TouchFix
-          path: Singularity-OP8-TouchFix.zip
+          name: Singularity-OP8-Fixed
+          path: Singularity-OP8-Fixed.zip
