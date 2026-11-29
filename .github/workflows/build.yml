@@ -27,28 +27,14 @@ jobs:
           sudo ln -sf /usr/bin/llvm-objdump-15 /usr/bin/llvm-objdump
           sudo ln -sf /usr/bin/llvm-strip-15 /usr/bin/llvm-strip
 
-      - name: Checkout Fork and Fetch V17 Tag
+      - name: Checkout Source
         uses: actions/checkout@v4
         with:
           submodules: recursive
           fetch-depth: 1
 
-      - name: Switch to Stable V17 and Apply Touch/Display Fixes
-        run: |
-          git fetch --depth=1 https://github.com/The-Anomalist/Singularity.git refs/tags/V17:refs/tags/V17
-          git checkout -f refs/tags/V17
-          git submodule update --init --recursive
-          git checkout origin/plasma -- arch/arm64/configs/vendor/kona-perf_defconfig
-          git checkout origin/plasma -- drivers/cpufreq/Kconfig
-          git checkout origin/plasma -- kernel/sched/Makefile
-          git checkout origin/plasma -- kernel/sched/fair.c
-          git checkout origin/plasma -- kernel/sched/walt.c
-          git checkout origin/plasma -- drivers/input/touchscreen/oplus_touchscreen/Samsung/S6SY771/sec_drivers_s6sy771.c
-          git checkout origin/plasma -- drivers/input/touchscreen/oplus_touchscreen/touchpanel_common_driver.c
-          git checkout origin/plasma -- arch/arm64/boot/dts/vendor/oplus/instantnoodle/dsi-panel-oplus19101samsung-amb655uv01-1080-2400-90fps.dtsi
-          git checkout origin/plasma -- techpack/display/msm/dsi/dsi_display.c
-          git checkout origin/plasma -- techpack/display/oplus/oplus_ffl.c
-          git checkout origin/plasma -- techpack/display/oplus/oplus_ffl.h
+      - name: Prepare Submodules
+        run: git submodule update --init --recursive
 
       - name: Build Kernel
         run: |
