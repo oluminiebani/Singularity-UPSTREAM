@@ -33,8 +33,17 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
-      - name: Prepare Submodules
-        run: git submodule update --init --recursive
+      - name: Switch to Stable V17 and Apply Touch/Display Fixes
+        run: |
+          git fetch --depth=1 https://github.com/The-Anomalist/Singularity.git refs/tags/V17:refs/tags/V17
+          git checkout -f refs/tags/V17
+          git submodule update --init --recursive
+          git checkout origin/plasma -- drivers/input/touchscreen/oplus_touchscreen/Samsung/S6SY771/sec_drivers_s6sy771.c
+          git checkout origin/plasma -- drivers/input/touchscreen/oplus_touchscreen/touchpanel_common_driver.c
+          git checkout origin/plasma -- arch/arm64/boot/dts/vendor/oplus/instantnoodle/dsi-panel-oplus19101samsung-amb655uv01-1080-2400-90fps.dtsi
+          git checkout origin/plasma -- techpack/display/msm/dsi/dsi_display.c
+          git checkout origin/plasma -- techpack/display/oplus/oplus_ffl.c
+          git checkout origin/plasma -- techpack/display/oplus/oplus_ffl.h
 
       - name: Build Kernel
         run: |
@@ -65,35 +74,74 @@ jobs:
             cp "out/arch/arm64/boot/dts/vendor/oplus/$dtbo" AnyKernel3/
           done
           curl -fsSL --max-time 60 'https://android.googlesource.com/platform/system/libufdt/+/refs/heads/master/utils/src/mkdtboimg.py?format=TEXT' | base64 -d > mkdtboimg.py
+          curl -fsSL --max-time 60 'https://android.googlesource.com/platform/external/avb/+/refs/heads/main/avbtool.py?format=TEXT' | base64 -d > avbtool.py
+          test -s mkdtboimg.py
+          test -s avbtool.py
           python3 mkdtboimg.py create AnyKernel3/dtbo.img --page_size=4096 \
             AnyKernel3/kona-instantnoodle-overlay.dtbo \
             AnyKernel3/kona-instantnoodlep-overlay.dtbo \
             AnyKernel3/kona-kebab-overlay.dtbo \
             AnyKernel3/kona-lemonades-overlay.dtbo
+          export DTBO_RAW_SIZE=$(stat -c%s AnyKernel3/dtbo.img)
           python3 - <<'PY'
+          import os
           import pathlib
           import struct
 
           data = pathlib.Path('AnyKernel3/dtbo.img').read_bytes()
+          raw_size = int(os.environ['DTBO_RAW_SIZE'])
           magic, total, header_size, entry_size, count, entries_offset, page, version = struct.unpack('>8I', data[:32])
           assert magic == 0xd7b7ab1e
-          assert total == len(data)
+          assert total == raw_size == len(data)
           assert count == 4
           assert page == 4096
           dt_size, dt_offset = struct.unpack('>2I', data[entries_offset:entries_offset + 8])
           assert bytes.fromhex('390100001000026010') in data[dt_offset:dt_offset + dt_size]
-          print(f'dtbo ok: entries={count}, page={page}, size={total}')
+          print(f'raw dtbo ok: entries={count}, page={page}, size={total}')
           PY
-          rm -f AnyKernel3/kona-*-overlay.dtbo mkdtboimg.py
-          sed -i -E 's|^kernel\.string=.*|kernel.string=Singularity OP8 Fixed by Anomalist;|I' AnyKernel3/anykernel.sh
+          python3 avbtool.py add_hash_footer \
+            --image AnyKernel3/dtbo.img \
+            --partition_size 25165824 \
+            --partition_name dtbo \
+            --hash_algorithm sha256 \
+            --algorithm NONE \
+            --salt d2372c624ea94441393eb72c290962578daf7cb3a88a77528fc833697e0a9bc23e1964ed56bf73023cc2d90af14ba6c834f620616d09b37ac26577e1d050348d \
+            --rollback_index 0 \
+            --rollback_index_location 0 \
+            --prop 'com.android.build.dtbo.fingerprint:OnePlus/lineage_instantnoodle/instantnoodle:17/CP2A.260605.016/eng.androi:userdebug/release-keys'
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import struct
+
+          data = pathlib.Path('AnyKernel3/dtbo.img').read_bytes()
+          raw_size = int(os.environ['DTBO_RAW_SIZE'])
+          magic, total, header_size, entry_size, count, entries_offset, page, version = struct.unpack('>8I', data[:32])
+          assert magic == 0xd7b7ab1e
+          assert total == raw_size
+          assert len(data) == 25165824
+          assert data[-64:-60] == b'AVBf'
+          assert count == 4
+          assert page == 4096
+          assert bytes.fromhex('390100001000026010') in data
+          print(f'final dtbo ok: size={len(data)}, original={total}')
+          PY
+          python3 avbtool.py info_image --image AnyKernel3/dtbo.img | tee dtbo-info.txt
+          grep -F 'Image size:               25165824 bytes' dtbo-info.txt
+          grep -F "Original image size:      ${DTBO_RAW_SIZE} bytes" dtbo-info.txt
+          grep -F 'Algorithm:                NONE' dtbo-info.txt
+          grep -F 'Partition Name:        dtbo' dtbo-info.txt
+          grep -F 'Rollback Index:           0' dtbo-info.txt
+          rm -f AnyKernel3/kona-*-overlay.dtbo mkdtboimg.py avbtool.py dtbo-info.txt
+          sed -i -E 's|^kernel\.string=.*|kernel.string=Singularity OP8 90Hz by Anomalist;|I' AnyKernel3/anykernel.sh
           sed -i -E 's|^do\.devicecheck=.*|do.devicecheck=0;|I' AnyKernel3/anykernel.sh
           sed -i -E 's|^BLOCK=.*|BLOCK=boot;|I' AnyKernel3/anykernel.sh
           sed -i -E 's|^IS_SLOT_DEVICE=.*|IS_SLOT_DEVICE=auto;|I' AnyKernel3/anykernel.sh
-          cd AnyKernel3 && zip -r9 ../Singularity-OP8-Fixed.zip *
-          cd .. && sha256sum Singularity-OP8-Fixed.zip
+          cd AnyKernel3 && zip -r9 ../Singularity-OP8-90Hz.zip *
+          cd .. && sha256sum Singularity-OP8-90Hz.zip
 
       - name: Upload Kernel Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Singularity-OP8-Fixed
-          path: Singularity-OP8-Fixed.zip
+          name: Singularity-OP8-90Hz
+          path: Singularity-OP8-90Hz.zip
