@@ -6184,6 +6184,7 @@ int dsi_panel_enable(struct dsi_panel *panel)
 int dsi_panel_post_enable(struct dsi_panel *panel)
 {
 	int rc = 0;
+	int switch_rc = 0;
 
 	if (!panel) {
 		DSI_ERR("invalid params\n");
@@ -6198,6 +6199,19 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_POST_ON cmds, rc=%d\n",
 		       panel->name, rc);
 		goto error;
+	}
+
+	if (panel->cur_mode &&
+	    panel->cur_mode->timing.refresh_rate == 90) {
+		switch_rc = dsi_panel_tx_cmd_set(panel,
+						 DSI_CMD_SET_TIMING_SWITCH);
+		if (switch_rc)
+			DSI_ERR("[%s] failed to send initial 90Hz timing switch cmds, rc=%d\n",
+				panel->name, switch_rc);
+		else
+			DSI_INFO("[%s] initial 90Hz timing switch: fps=%u\n",
+				 panel->name,
+				 panel->cur_mode->timing.refresh_rate);
 	}
 error:
 	mutex_unlock(&panel->panel_lock);
