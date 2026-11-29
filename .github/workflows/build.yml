@@ -59,6 +59,7 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git -b master AnyKernel3
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
           test -s out/arch/arm64/boot/Image.gz
+          cp out/arch/arm64/boot/Image.gz AnyKernel3/
           for dtbo in kona-instantnoodle-overlay.dtbo kona-instantnoodlep-overlay.dtbo kona-kebab-overlay.dtbo kona-lemonades-overlay.dtbo; do
             test -s "out/arch/arm64/boot/dts/vendor/oplus/$dtbo"
             cp "out/arch/arm64/boot/dts/vendor/oplus/$dtbo" AnyKernel3/
