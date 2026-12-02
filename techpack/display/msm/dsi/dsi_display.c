@@ -8404,6 +8404,14 @@ int dsi_display_enable(struct dsi_display *display)
 		iris_send_cont_splash(display);
 #endif
 
+		display->panel->panel_initialized = true;
+#ifdef OPLUS_BUG_STABILITY
+		if (display->panel->oplus_priv.gamma_switch_enable == true) {
+			DSI_INFO("need read gamma at first power on");
+			dsi_display_gamma_read(display);
+		}
+#endif /*OPLUS_BUG_STABILITY*/
+
 		rc = dsi_display_splash_res_cleanup(display);
 		if (rc) {
 			DSI_ERR("Continuous splash res cleanup failed, rc=%d\n",
@@ -8411,18 +8419,10 @@ int dsi_display_enable(struct dsi_display *display)
 			return -EINVAL;
 		}
 
-		display->panel->panel_initialized = true;
 		DSI_DEBUG("cont splash enabled, display enable not required\n");
 #ifdef OPLUS_BUG_STABILITY
 		set_oplus_display_power_status(OPLUS_DISPLAY_POWER_ON);
 #endif
-
-#ifdef OPLUS_BUG_STABILITY
-		if (display->panel->oplus_priv.gamma_switch_enable == true) {
-			DSI_INFO("need read gamma at first power on");
-			dsi_display_gamma_read(display);
-		}
-#endif /*OPLUS_BUG_STABILITY*/
 
 		return 0;
 	}
