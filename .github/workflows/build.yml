@@ -55,7 +55,9 @@ jobs:
           git checkout origin/plasma -- techpack/display/msm/dsi/dsi_panel.h
           git checkout origin/plasma -- techpack/display/oplus/oplus_display_private_api.h
           git checkout origin/plasma -- drivers/gpu/drm/drm_vblank.c
+          git checkout origin/plasma -- arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img
           grep -Fq 'DRM_VBLANK_OFFDELAY_SAFE_MS' drivers/gpu/drm/drm_vblank.c
+          test -s arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img
 
       - name: Build Kernel
         run: |
@@ -81,19 +83,12 @@ jobs:
           rm -rf AnyKernel3/.git AnyKernel3/README.md AnyKernel3/modules AnyKernel3/patch AnyKernel3/ramdisk
           test -s out/arch/arm64/boot/Image.gz
           cp out/arch/arm64/boot/Image.gz AnyKernel3/
-          for dtbo in kona-instantnoodle-overlay.dtbo kona-instantnoodlep-overlay.dtbo kona-kebab-overlay.dtbo kona-lemonades-overlay.dtbo; do
-            test -s "out/arch/arm64/boot/dts/vendor/oplus/$dtbo"
-            cp "out/arch/arm64/boot/dts/vendor/oplus/$dtbo" AnyKernel3/
-          done
-          curl -fsSL --max-time 60 'https://android.googlesource.com/platform/system/libufdt/+/refs/heads/master/utils/src/mkdtboimg.py?format=TEXT' | base64 -d > mkdtboimg.py
+          # Use known-good OP8 dtbo base (provenance: working backup bc0699c1...) with only oplus,gamma_switch_enable added.
+          # Avoid rebuilding dtbo from V17+DTS overlays: that lineage produced Orange State on device.
+          test -s arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img
+          cp arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img AnyKernel3/dtbo.img
           curl -fsSL --max-time 60 'https://android.googlesource.com/platform/external/avb/+/refs/heads/main/avbtool.py?format=TEXT' | base64 -d > avbtool.py
-          test -s mkdtboimg.py
           test -s avbtool.py
-          python3 mkdtboimg.py create AnyKernel3/dtbo.img --page_size=4096 \
-            AnyKernel3/kona-instantnoodle-overlay.dtbo \
-            AnyKernel3/kona-instantnoodlep-overlay.dtbo \
-            AnyKernel3/kona-kebab-overlay.dtbo \
-            AnyKernel3/kona-lemonades-overlay.dtbo
           export DTBO_RAW_SIZE=$(stat -c%s AnyKernel3/dtbo.img)
           python3 - <<'PY'
           import os
@@ -109,6 +104,7 @@ jobs:
           assert page == 4096
           dt_size, dt_offset = struct.unpack('>2I', data[entries_offset:entries_offset + 8])
           assert bytes.fromhex('150100000000026010') in data[dt_offset:dt_offset + dt_size]
+          assert b'oplus,gamma_switch_enable' in data
           print(f'raw dtbo ok: entries={count}, page={page}, size={total}')
           PY
           python3 avbtool.py add_hash_footer \
@@ -136,6 +132,7 @@ jobs:
           assert count == 4
           assert page == 4096
           assert bytes.fromhex('150100000000026010') in data
+          assert b'oplus,gamma_switch_enable' in data
           print(f'final dtbo ok: size={len(data)}, original={total}')
           PY
           python3 avbtool.py info_image --image AnyKernel3/dtbo.img | tee dtbo-info.txt
