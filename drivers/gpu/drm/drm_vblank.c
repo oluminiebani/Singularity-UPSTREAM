@@ -82,11 +82,14 @@ drm_get_last_vbltimestamp(struct drm_device *dev, unsigned int pipe,
 
 static unsigned int drm_timestamp_precision = 20;  /* Default to 20 usecs. */
 
-static int drm_vblank_offdelay = 5000;    /* Default to 5000 msecs. */
+#define DRM_VBLANK_OFFDELAY_SAFE_MS 5000
+
+static int drm_vblank_offdelay = DRM_VBLANK_OFFDELAY_SAFE_MS;
 
 module_param_named(vblankoffdelay, drm_vblank_offdelay, int, 0600);
 module_param_named(timestamp_precision_usec, drm_timestamp_precision, int, 0600);
-MODULE_PARM_DESC(vblankoffdelay, "Delay until vblank irq auto-disable [msecs] (0: never disable, <0: disable immediately)");
+MODULE_PARM_DESC(vblankoffdelay,
+		 "Delay until vblank irq auto-disable [msecs] (0: never disable, -1: safe delay, <-1: disable immediately)");
 MODULE_PARM_DESC(timestamp_precision_usec, "Max. error on timestamps [usecs]");
 
 static void store_vblank(struct drm_device *dev, unsigned int pipe,
@@ -1027,6 +1030,7 @@ EXPORT_SYMBOL(drm_crtc_vblank_get);
 static void drm_vblank_put(struct drm_device *dev, unsigned int pipe)
 {
 	struct drm_vblank_crtc *vblank = &dev->vblank[pipe];
+	int offdelay = drm_vblank_offdelay;
 
 	if (WARN_ON(pipe >= dev->num_crtcs))
 		return;
@@ -1036,13 +1040,24 @@ static void drm_vblank_put(struct drm_device *dev, unsigned int pipe)
 
 	/* Last user schedules interrupt disable */
 	if (atomic_dec_and_test(&vblank->refcount)) {
-		if (drm_vblank_offdelay == 0)
+		/*
+		 * Qualcomm's early boot script programs vblankoffdelay=-1 to
+		 * request immediate disable. On this command-mode panel vblank
+		 * waits are frequent, so an immediate power collapse on every
+		 * put races with the next get and causes continuous display
+		 * power churn. Keep <-1 as an explicit immediate request, but
+		 * map the vendor -1 sentinel to the safe default delay.
+		 */
+		if (offdelay == -1)
+			offdelay = DRM_VBLANK_OFFDELAY_SAFE_MS;
+
+		if (offdelay == 0)
 			return;
-		else if (drm_vblank_offdelay < 0)
+		else if (offdelay < 0)
 			vblank_disable_fn(&vblank->disable_timer);
 		else if (!dev->vblank_disable_immediate)
 			mod_timer(&vblank->disable_timer,
-				  jiffies + ((drm_vblank_offdelay * HZ)/1000));
+				  jiffies + ((offdelay * HZ) / 1000));
 	}
 }
 

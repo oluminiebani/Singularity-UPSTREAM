@@ -52,6 +52,8 @@ jobs:
           git checkout origin/plasma -- techpack/display/msm/sde/sde_crtc.c
           git checkout origin/plasma -- techpack/display/msm/sde/sde_encoder.c
           git checkout origin/plasma -- techpack/display/msm/sde/sde_encoder_phys_cmd.c
+          git checkout origin/plasma -- drivers/gpu/drm/drm_vblank.c
+          grep -Fq 'DRM_VBLANK_OFFDELAY_SAFE_MS' drivers/gpu/drm/drm_vblank.c
 
       - name: Build Kernel
         run: |
