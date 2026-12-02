@@ -3294,15 +3294,14 @@ int gamma_switch(struct dsi_panel *panel)
 int dsi_panel_write_gamma_90(struct dsi_panel *panel)
 {
 	int rc = 0;
+	char value0[2] = { 0x5A, 0x5A };
+	char value1[1] = { 0xBB };
+	char value2[2] = { 0xA5, 0xA5 };
 
 	if (!panel->oplus_priv.gamma_read_valid) {
 		DSI_INFO("dsi_panel_write_gamma_90 skipped, gamma data not read\n");
 		return 0;
 	}
-
-	char value0[2] = { 0x5A, 0x5A };
-	char value1[1] = { 0xBB };
-	char value2[2] = { 0xA5, 0xA5 };
 
 	mipi_dsi_dcs_write(&panel->mipi_device, 0xF0, value0, sizeof(value0));
 	mipi_dsi_dcs_write(&panel->mipi_device, 0xB0, value1, sizeof(value1));
