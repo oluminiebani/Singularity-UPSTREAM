@@ -45,6 +45,13 @@ jobs:
           git checkout origin/plasma -- techpack/display/msm/dsi/dsi_panel.c
           git checkout origin/plasma -- techpack/display/oplus/oplus_ffl.c
           git checkout origin/plasma -- techpack/display/oplus/oplus_ffl.h
+          git checkout origin/plasma -- techpack/display/oplus/oplus_onscreenfingerprint.c
+          git checkout origin/plasma -- techpack/display/oplus/oplus_display_private_api.c
+          git checkout origin/plasma -- techpack/display/oplus/oplus_adfr.c
+          git checkout origin/plasma -- techpack/display/oplus/oplus_display_panel_power.c
+          git checkout origin/plasma -- techpack/display/msm/sde/sde_crtc.c
+          git checkout origin/plasma -- techpack/display/msm/sde/sde_encoder.c
+          git checkout origin/plasma -- techpack/display/msm/sde/sde_encoder_phys_cmd.c
 
       - name: Build Kernel
         run: |

@@ -2088,11 +2088,10 @@ static ssize_t oplus_display_notify_panel_blank(struct kobject *obj,
 	return count;
 }
 
-extern int is_ffl_enable;
 static ssize_t oplus_get_ffl_setting(struct kobject *obj,
 				     struct kobj_attribute *attr, char *buf)
 {
-	return sprintf(buf, "%d\n", is_ffl_enable);
+	return sprintf(buf, "%d\n", oplus_display_get_ffl_enabled());
 }
 
 static ssize_t oplus_set_ffl_setting(struct kobject *obj,

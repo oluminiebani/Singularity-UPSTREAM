@@ -31,4 +31,5 @@ void oplus_ffl_thread_exit(void);
 
 int oplus_display_panel_set_ffl(void *buf);
 int oplus_display_panel_get_ffl(void *buf);
+int oplus_display_get_ffl_enabled(void);
 #endif

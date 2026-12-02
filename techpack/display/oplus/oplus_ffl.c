@@ -61,11 +61,11 @@ void oplus_ffl_set(int enable)
 
 	mutex_lock(&oplus_ffl_lock);
 
-	if (enable != is_ffl_enable) {
+	if (enable != READ_ONCE(is_ffl_enable)) {
 		pr_debug("set_ffl_setting need change is_ffl_enable\n");
 		WRITE_ONCE(is_ffl_enable, enable);
-		if ((is_ffl_enable == FFL_TRIGGLE_CONTROL) &&
-		    ffl_work_running) {
+		if ((READ_ONCE(is_ffl_enable) == FFL_TRIGGLE_CONTROL) &&
+		    READ_ONCE(ffl_work_running)) {
 			WRITE_ONCE(oplus_ffl_trigger_finish, false);
 			WRITE_ONCE(oplus_ffl_trigger_start, jiffies);
 			kthread_queue_work(&oplus_ffl_worker, &oplus_ffl_work);
@@ -74,7 +74,8 @@ void oplus_ffl_set(int enable)
 
 	mutex_unlock(&oplus_ffl_lock);
 
-	if ((is_ffl_enable == FFL_TRIGGLE_CONTROL) && ffl_work_running) {
+	if ((READ_ONCE(is_ffl_enable) == FFL_TRIGGLE_CONTROL) &&
+	    READ_ONCE(ffl_work_running)) {
 		scnprintf(payload, sizeof(payload), "fflset@@%d", enable);
 		/*upload_mm_fb_kevent_to_atlas(OPLUS_DISPLAY_EVENTID_FFLSET, payload);*/
 	}
@@ -84,9 +85,14 @@ int oplus_display_panel_get_ffl(void *buf)
 {
 	unsigned int *enable = buf;
 
-	(*enable) = is_ffl_enable;
+	(*enable) = READ_ONCE(is_ffl_enable);
 
 	return 0;
+}
+
+int oplus_display_get_ffl_enabled(void)
+{
+	return READ_ONCE(is_ffl_enable);
 }
 
 int oplus_display_panel_set_ffl(void *buf)
@@ -111,7 +117,7 @@ void oplus_ffl_setting_thread(struct kthread_work *work)
 	if (get_oplus_display_power_status() == OPLUS_DISPLAY_POWER_OFF)
 		return;
 
-	if (is_ffl_enable != FFL_TRIGGLE_CONTROL)
+	if (READ_ONCE(is_ffl_enable) != FFL_TRIGGLE_CONTROL)
 		return;
 
 	if (!display || !display->panel) {
@@ -119,7 +125,7 @@ void oplus_ffl_setting_thread(struct kthread_work *work)
 		return;
 	}
 
-	if (!ffl_work_running)
+	if (!READ_ONCE(ffl_work_running))
 		return;
 
 	rc = dsi_display_clk_ctrl(display->dsi_clk_handle, DSI_CORE_CLK,
@@ -132,9 +138,9 @@ void oplus_ffl_setting_thread(struct kthread_work *work)
 
 	for (index = FFL_LEVEL_START; index < FFL_LEVEL_END;
 	     index = index + FFLUPRARE) {
-		if ((is_ffl_enable == FFL_EXIT_CONTROL) ||
-		    (is_ffl_enable == FFL_EXIT_FULLY_CONTROL) ||
-		    !ffl_work_running)
+		if ((READ_ONCE(is_ffl_enable) == FFL_EXIT_CONTROL) ||
+		    (READ_ONCE(is_ffl_enable) == FFL_EXIT_FULLY_CONTROL) ||
+		    !READ_ONCE(ffl_work_running))
 			break;
 		/*
 		 * On Onscreenfingerprint mode, max backlight level should be FFL_FP_LEVEL
@@ -149,9 +155,9 @@ void oplus_ffl_setting_thread(struct kthread_work *work)
 	}
 
 	for (pending = 0; pending <= FFL_PENDING_END; pending++) {
-		if ((is_ffl_enable == FFL_EXIT_CONTROL) ||
-		    (is_ffl_enable == FFL_EXIT_FULLY_CONTROL) ||
-		    !ffl_work_running)
+		if ((READ_ONCE(is_ffl_enable) == FFL_EXIT_CONTROL) ||
+		    (READ_ONCE(is_ffl_enable) == FFL_EXIT_FULLY_CONTROL) ||
+		    !READ_ONCE(ffl_work_running))
 			break;
 		usleep_range(8000, 8100);
 	}
@@ -161,8 +167,8 @@ void oplus_ffl_setting_thread(struct kthread_work *work)
 	if (index < system_backlight_target) {
 		for (index; index < system_backlight_target;
 		     index = index + BACKUPRATE) {
-			if ((is_ffl_enable == FFL_EXIT_FULLY_CONTROL) ||
-			    !ffl_work_running)
+			if ((READ_ONCE(is_ffl_enable) == FFL_EXIT_FULLY_CONTROL) ||
+			    !READ_ONCE(ffl_work_running))
 				break;
 			mutex_lock(&display->panel->panel_lock);
 			dsi_panel_set_backlight(display->panel, index);
@@ -172,8 +178,8 @@ void oplus_ffl_setting_thread(struct kthread_work *work)
 	} else if (index > system_backlight_target) {
 		for (index; index > system_backlight_target;
 		     index = index - BACKUPRATE) {
-			if ((is_ffl_enable == FFL_EXIT_FULLY_CONTROL) ||
-			    !ffl_work_running)
+			if ((READ_ONCE(is_ffl_enable) == FFL_EXIT_FULLY_CONTROL) ||
+			    !READ_ONCE(ffl_work_running))
 				break;
 			mutex_lock(&display->panel->panel_lock);
 			dsi_panel_set_backlight(display->panel, index);
@@ -201,7 +207,7 @@ void oplus_start_ffl_thread(void)
 	mutex_lock(&oplus_ffl_lock);
 
 	WRITE_ONCE(ffl_work_running, true);
-	if (is_ffl_enable == FFL_TRIGGLE_CONTROL) {
+	if (READ_ONCE(is_ffl_enable) == FFL_TRIGGLE_CONTROL) {
 		WRITE_ONCE(oplus_ffl_trigger_finish, false);
 		WRITE_ONCE(oplus_ffl_trigger_start, jiffies);
 		kthread_queue_work(&oplus_ffl_worker, &oplus_ffl_work);

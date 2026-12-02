@@ -36,7 +36,7 @@ extern int oplus_underbrightness_alpha;
 extern int oplus_dimlayer_dither_threshold;
 extern int oplus_panel_alpha;
 extern int hbm_mode;
-extern bool oplus_ffl_trigger_finish;
+extern bool oplus_ffl_trigger_in_progress(void);
 extern int dynamic_osc_clock;
 extern ktime_t oplus_onscreenfp_pressed_time;
 extern u32 oplus_onscreenfp_vblank_count;
@@ -285,7 +285,7 @@ static int oplus_get_panel_brightness_to_alpha(void)
 	if (hbm_mode)
 		return 0;
 
-	if (!oplus_ffl_trigger_finish)
+	if (!oplus_ffl_trigger_in_progress())
 		return brightness_to_alpha(FFL_FP_LEVEL);
 
 	if (apollo_backlight_enable) {

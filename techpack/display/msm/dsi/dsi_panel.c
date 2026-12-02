@@ -6,6 +6,7 @@
 
 #include <linux/delay.h>
 #include <linux/slab.h>
+#include <linux/compiler.h>
 #include <linux/gpio.h>
 #include <linux/of_gpio.h>
 #include <linux/pwm.h>
@@ -5978,7 +5979,7 @@ int dsi_panel_fps_change(struct dsi_panel *panel)
 
 	if (panel->cur_mode->timing.refresh_rate == 60 ||
 	    panel->cur_mode->timing.refresh_rate == 120) {
-		if (fps_tmp == 90) {
+		if (READ_ONCE(fps_tmp) == 90) {
 			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_FPS_CHANGE);
 			if (rc)
 				DSI_ERR("[%s] failed to send DSI_CMD_FPS_CHANGE cmds, rc=%d\n",
@@ -5991,8 +5992,15 @@ int dsi_panel_fps_change(struct dsi_panel *panel)
 				panel->name, rc);
 		}
 	}
-	fps_tmp = panel->cur_mode->timing.refresh_rate;
-	pr_info("fps_tmp = %d\n", fps_tmp);
+	WRITE_ONCE(fps_tmp, panel->cur_mode->timing.refresh_rate);
+	pr_info("fps_tmp = %d\n", READ_ONCE(fps_tmp));
+
+#ifdef OPLUS_BUG_STABILITY
+	oplus_dimlayer_bl_enabled = 0;
+	oplus_dimlayer_bl_enable_real = 0;
+	oplus_dimlayer_bl_alpha = 0;
+#endif
+
 	return rc;
 }
 
@@ -6205,13 +6213,15 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 	    panel->cur_mode->timing.refresh_rate == 90) {
 		switch_rc = dsi_panel_tx_cmd_set(panel,
 						 DSI_CMD_SET_TIMING_SWITCH);
-		if (switch_rc)
+		if (switch_rc) {
 			DSI_ERR("[%s] failed to send initial 90Hz timing switch cmds, rc=%d\n",
 				panel->name, switch_rc);
-		else
+			rc = switch_rc;
+		} else {
 			DSI_INFO("[%s] initial 90Hz timing switch: fps=%u\n",
 				 panel->name,
 				 panel->cur_mode->timing.refresh_rate);
+		}
 	}
 error:
 	mutex_unlock(&panel->panel_lock);

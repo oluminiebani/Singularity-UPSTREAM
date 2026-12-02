@@ -4795,7 +4795,7 @@ extern int oplus_dimlayer_hbm;
 extern int oplus_dimlayer_aod;
 extern int oplus_dimlayer_bl_alpha_value;
 extern int oplus_dimlayer_bl_enable;
-extern bool oplus_ffl_trigger_finish;
+extern bool oplus_ffl_trigger_in_progress(void);
 extern int oplus_dimlayer_bl;
 extern ktime_t oplus_backlight_time;
 extern u32 oplus_backlight_delta;
@@ -4835,7 +4835,7 @@ static int sde_crtc_onscreenfinger_atomic_check(struct sde_crtc_state *cstate,
 
 		if (backlight > 1 &&
 		    backlight < oplus_dimlayer_bl_alpha_value &&
-		    oplus_ffl_trigger_finish == true && !dimlayer_hbm) {
+		    !oplus_ffl_trigger_in_progress() && !dimlayer_hbm) {
 			ktime_t now = ktime_get();
 			ktime_t delta = ktime_sub(now, oplus_backlight_time);
 
