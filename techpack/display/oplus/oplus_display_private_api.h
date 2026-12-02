@@ -65,7 +65,7 @@ int dsi_display_oplus_set_power(struct drm_connector *connector, int power_mode,
 
 void lcdinfo_notify(unsigned long val, void *v);
 
-void dsi_display_gamma_read(struct dsi_display *display);
+int dsi_display_gamma_read(struct dsi_display *display);
 
 int gamma_switch(struct dsi_panel *panel);
 

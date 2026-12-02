@@ -3148,9 +3148,10 @@ char D_IC_b9[237] = { 0x0 };
 char D_IC_ba[63] = { 0x0 };
 int last_fps = 0;
 
-void dsi_display_gamma_read(struct dsi_display *display)
+int dsi_display_gamma_read(struct dsi_display *display)
 {
 	int i = 0;
+	int ret = 0;
 	char flash_gamma1[210] = { 0x00 };
 	char flash_gamma2[150] = { 0x00 };
 	char DDIC_gamma1[240] = { 0x00 };
@@ -3169,7 +3170,8 @@ void dsi_display_gamma_read(struct dsi_display *display)
 			   sizeof(value1));
 	mipi_dsi_dcs_write(&display->panel->mipi_device, 0xFF, value2,
 			   sizeof(value2));
-	dsi_display_read_panel_reg(display, 0xF6, flash_gamma1, 200);
+	if (dsi_display_read_panel_reg(display, 0xF6, flash_gamma1, 200) < 0)
+		ret = -EIO;
 	for (i = 0; i < 44; i++) {
 		flash_gamma_b8[i] = flash_gamma1[i];
 	}
@@ -3190,7 +3192,8 @@ void dsi_display_gamma_read(struct dsi_display *display)
 	mipi_dsi_dcs_write(&display->panel->mipi_device, 0xFF, value5,
 			   sizeof(value5));
 
-	dsi_display_read_panel_reg(display, 0xF6, flash_gamma2, 146);
+	if (dsi_display_read_panel_reg(display, 0xF6, flash_gamma2, 146) < 0)
+		ret = -EIO;
 	for (i = 0; i < 81; i++) {
 		flash_gamma_b9[i + 156] = flash_gamma2[i];
 	}
@@ -3208,23 +3211,33 @@ void dsi_display_gamma_read(struct dsi_display *display)
 	mipi_dsi_dcs_write(&display->panel->mipi_device, 0xF0, value0,
 			   sizeof(value0));
 
-	dsi_display_read_panel_reg(display, 0xB8, DDIC_gamma1, 231);
+	if (dsi_display_read_panel_reg(display, 0xB8, DDIC_gamma1, 231) < 0)
+		ret = -EIO;
 	for (i = 187; i < 231; i++) {
 		D_IC_b8[i - 187] = DDIC_gamma1[i];
 	}
 
-	dsi_display_read_panel_reg(display, 0xB9, DDIC_gamma2, 237);
+	if (dsi_display_read_panel_reg(display, 0xB9, DDIC_gamma2, 237) < 0)
+		ret = -EIO;
 	for (i = 0; i < 237; i++) {
 		D_IC_b9[i] = DDIC_gamma2[i];
 	}
 
-	dsi_display_read_panel_reg(display, 0xBA, DDIC_gamma4, 63);
+	if (dsi_display_read_panel_reg(display, 0xBA, DDIC_gamma4, 63) < 0)
+		ret = -EIO;
 	for (i = 0; i < 63; i++) {
 		D_IC_ba[i] = DDIC_gamma4[i];
 	}
 
 	mipi_dsi_dcs_write(&display->panel->mipi_device, 0xF0, value4,
 			   sizeof(value4));
+
+	if (ret < 0) {
+		display->panel->oplus_priv.gamma_read_valid = false;
+		return ret;
+	}
+	display->panel->oplus_priv.gamma_read_valid = true;
+	return 0;
 }
 
 int gamma_switch(struct dsi_panel *panel)
@@ -3235,6 +3248,11 @@ int gamma_switch(struct dsi_panel *panel)
 	char value2[2] = { 0xA5, 0xA5 };
 
 	DSI_INFO("refresh_rate = %d\n", panel->cur_mode->timing.refresh_rate);
+
+	if (!panel->oplus_priv.gamma_read_valid) {
+		DSI_INFO("gamma switch skipped, gamma data not read\n");
+		return 0;
+	}
 
 	if (panel->cur_mode->timing.refresh_rate == 90) {
 		mipi_dsi_dcs_write(&panel->mipi_device, 0xF0, value0,
@@ -3276,6 +3294,11 @@ int gamma_switch(struct dsi_panel *panel)
 int dsi_panel_write_gamma_90(struct dsi_panel *panel)
 {
 	int rc = 0;
+
+	if (!panel->oplus_priv.gamma_read_valid) {
+		DSI_INFO("dsi_panel_write_gamma_90 skipped, gamma data not read\n");
+		return 0;
+	}
 
 	char value0[2] = { 0x5A, 0x5A };
 	char value1[1] = { 0xBB };
