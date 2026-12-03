@@ -240,6 +240,7 @@ struct dsi_panel_oplus_privite {
 	bool is_dc_seed_support;
 	bool gamma_switch_enable;
 	bool gamma_read_valid;
+	u32 last_timing_switch_fps;
 	bool lcd_cabc_support;
 	bool low_light_adjust_gamma_support;
 	bool low_light_gamma_is_adjusted;

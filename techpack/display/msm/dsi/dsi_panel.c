@@ -5975,31 +5975,32 @@ int dsi_panel_mode_switch_to_vid(struct dsi_panel *panel)
 int dsi_panel_fps_change(struct dsi_panel *panel)
 {
 	int rc = 0;
-	static unsigned int fps_tmp = 0;
+	u32 refresh_rate;
+	u32 last_fps;
 
-	if (panel->cur_mode->timing.refresh_rate == 60 ||
-	    panel->cur_mode->timing.refresh_rate == 120) {
-		if (READ_ONCE(fps_tmp) == 90) {
+	if (!panel || !panel->cur_mode)
+		return -EINVAL;
+
+	refresh_rate = panel->cur_mode->timing.refresh_rate;
+	last_fps = READ_ONCE(panel->oplus_priv.last_timing_switch_fps);
+
+	if (refresh_rate == 60 || refresh_rate == 120) {
+		if (last_fps == 90) {
 			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_FPS_CHANGE);
 			if (rc)
 				DSI_ERR("[%s] failed to send DSI_CMD_FPS_CHANGE cmds, rc=%d\n",
 					panel->name, rc);
 		}
-	} else if (panel->cur_mode->timing.refresh_rate == 90) {
+	} else if (refresh_rate == 90) {
 		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_FPS_CHANGE);
 		if (rc) {
 			DSI_ERR("[%s] failed to send DSI_CMD_FPS_CHANGE cmds, rc=%d\n",
 				panel->name, rc);
 		}
 	}
-	WRITE_ONCE(fps_tmp, panel->cur_mode->timing.refresh_rate);
-	pr_info("fps_tmp = %d\n", READ_ONCE(fps_tmp));
 
-#ifdef OPLUS_BUG_STABILITY
-	oplus_dimlayer_bl_enabled = 0;
-	oplus_dimlayer_bl_enable_real = 0;
-	oplus_dimlayer_bl_alpha = 0;
-#endif
+	pr_info("[%s] fps_change: last=%u cur=%u\n", panel->name, last_fps,
+		refresh_rate);
 
 	return rc;
 }
@@ -6007,6 +6008,8 @@ int dsi_panel_fps_change(struct dsi_panel *panel)
 int dsi_panel_switch(struct dsi_panel *panel)
 {
 	int rc = 0;
+	u32 refresh_rate = 0;
+	u32 last_fps = 0;
 
 	if (!panel) {
 		DSI_ERR("Invalid params\n");
@@ -6019,6 +6022,17 @@ int dsi_panel_switch(struct dsi_panel *panel)
 #endif
 	mutex_lock(&panel->panel_lock);
 
+	if (panel->cur_mode)
+		refresh_rate = panel->cur_mode->timing.refresh_rate;
+	last_fps = READ_ONCE(panel->oplus_priv.last_timing_switch_fps);
+
+	if (refresh_rate && refresh_rate == last_fps) {
+		DSI_DEBUG("[%s] skip duplicate timing switch: fps=%u\n",
+			  panel->name, refresh_rate);
+		rc = 0;
+		goto skip_switch;
+	}
+
 #if defined(OPLUS_FEATURE_PXLW_IRIS5)
 	if (iris_is_chip_supported()) {
 		rc = iris_switch(
@@ -6030,24 +6044,30 @@ int dsi_panel_switch(struct dsi_panel *panel)
 #endif
 		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_TIMING_SWITCH);
 
-	if (rc)
+	if (rc) {
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_TIMING_SWITCH cmds, rc=%d\n",
 		       panel->name, rc);
-	else if (panel->cur_mode)
-		DSI_INFO("[%s] timing switch: fps=%u bitclk=%llu mdp_xfer=%u us\n",
-			 panel->name, panel->cur_mode->timing.refresh_rate,
-			 (unsigned long long)panel->cur_mode->timing.clk_rate_hz,
-			 panel->cur_mode->priv_info ?
-			 panel->cur_mode->priv_info->mdp_transfer_time_us : 0);
-
-	if (panel->oplus_priv.is_90fps_switch) {
-		dsi_panel_fps_change(panel);
+	} else {
+		if (panel->cur_mode)
+			DSI_INFO("[%s] timing switch: fps=%u bitclk=%llu mdp_xfer=%u us\n",
+				 panel->name, refresh_rate,
+				 (unsigned long long)panel->cur_mode->timing.clk_rate_hz,
+				 panel->cur_mode->priv_info ?
+				 panel->cur_mode->priv_info->mdp_transfer_time_us : 0);
 	}
+
+	if (panel->oplus_priv.is_90fps_switch)
+		dsi_panel_fps_change(panel);
 #ifdef OPLUS_BUG_STABILITY
 	if (panel->oplus_priv.gamma_switch_enable)
 		gamma_switch(panel);
 #endif /*OPLUS_BUG_STABILITY*/
 
+	if (!rc && refresh_rate)
+		WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps,
+			   refresh_rate);
+
+skip_switch:
 #ifdef OPLUS_FEATURE_ADFR
 	if (oplus_adfr_is_support()) {
 		/* reset adfr auto mode status as panel mode will be change after timing switch */
@@ -6156,8 +6176,13 @@ int dsi_panel_enable(struct dsi_panel *panel)
 	else
 		panel->panel_initialized = true;
 #ifdef OPLUS_BUG_STABILITY
+	if (panel->cur_mode)
+		WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps,
+			   panel->cur_mode->timing.refresh_rate);
 	if (panel->oplus_priv.gamma_switch_enable &&
-	    (panel->cur_mode->timing.refresh_rate == 90)) {
+	    panel->cur_mode &&
+	    panel->cur_mode->timing.refresh_rate == 90 &&
+	    READ_ONCE(panel->oplus_priv.gamma_read_valid)) {
 		dsi_panel_write_gamma_90(panel);
 	}
 
@@ -6193,6 +6218,8 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 {
 	int rc = 0;
 	int switch_rc = 0;
+	u32 refresh_rate = 0;
+	u32 last_fps = 0;
 
 	if (!panel) {
 		DSI_ERR("invalid params\n");
@@ -6209,8 +6236,11 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 		goto error;
 	}
 
-	if (panel->cur_mode &&
-	    panel->cur_mode->timing.refresh_rate == 90) {
+	if (panel->cur_mode)
+		refresh_rate = panel->cur_mode->timing.refresh_rate;
+	last_fps = READ_ONCE(panel->oplus_priv.last_timing_switch_fps);
+
+	if (refresh_rate == 90 && last_fps != 90) {
 		switch_rc = dsi_panel_tx_cmd_set(panel,
 						 DSI_CMD_SET_TIMING_SWITCH);
 		if (switch_rc) {
@@ -6218,9 +6248,9 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 				panel->name, switch_rc);
 			rc = switch_rc;
 		} else {
+			WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 90);
 			DSI_INFO("[%s] initial 90Hz timing switch: fps=%u\n",
-				 panel->name,
-				 panel->cur_mode->timing.refresh_rate);
+				 panel->name, refresh_rate);
 		}
 	}
 error:
@@ -6312,6 +6342,7 @@ int dsi_panel_disable(struct dsi_panel *panel)
 	panel->panel_initialized = false;
 #ifdef OPLUS_BUG_STABILITY
 	last_fps = 0;
+	WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
 #endif /*OPLUS_BUG_STABILITY*/
 
 #ifdef OPLUS_BUG_STABILITY
