@@ -6176,9 +6176,6 @@ int dsi_panel_enable(struct dsi_panel *panel)
 	else
 		panel->panel_initialized = true;
 #ifdef OPLUS_BUG_STABILITY
-	if (panel->cur_mode)
-		WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps,
-			   panel->cur_mode->timing.refresh_rate);
 	if (panel->oplus_priv.gamma_switch_enable &&
 	    panel->cur_mode &&
 	    panel->cur_mode->timing.refresh_rate == 90 &&
