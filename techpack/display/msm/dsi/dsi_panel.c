@@ -5529,6 +5529,8 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 	if (!panel->panel_initialized)
 		goto exit;
 
+	WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
+
 	/*
 	 * Consider LP1->LP2->LP1.
 	 * If the panel is already in LP mode, do not need to
@@ -5576,6 +5578,8 @@ int dsi_panel_set_lp2(struct dsi_panel *panel)
 	mutex_lock(&panel->panel_lock);
 	if (!panel->panel_initialized)
 		goto exit;
+
+	WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP2);
 	if (rc)
@@ -6066,6 +6070,8 @@ int dsi_panel_switch(struct dsi_panel *panel)
 	if (!rc && refresh_rate)
 		WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps,
 			   refresh_rate);
+	else if (refresh_rate)
+		WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
 
 skip_switch:
 #ifdef OPLUS_FEATURE_ADFR
@@ -6243,6 +6249,7 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 		if (switch_rc) {
 			DSI_ERR("[%s] failed to send initial 90Hz timing switch cmds, rc=%d\n",
 				panel->name, switch_rc);
+			WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
 			rc = switch_rc;
 		} else {
 			WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 90);

@@ -43,6 +43,7 @@ jobs:
           git checkout origin/plasma -- arch/arm64/boot/dts/vendor/oplus/instantnoodle/dsi-panel-oplus19101samsung-amb655uv01-1080-2400-90fps.dtsi
           git checkout origin/plasma -- techpack/display/msm/dsi/dsi_display.c
           git checkout origin/plasma -- techpack/display/msm/dsi/dsi_panel.c
+          git checkout origin/plasma -- techpack/display/msm/dsi/iris/dsi_iris5_timing_switch.c
           git checkout origin/plasma -- techpack/display/oplus/oplus_ffl.c
           git checkout origin/plasma -- techpack/display/oplus/oplus_ffl.h
           git checkout origin/plasma -- techpack/display/oplus/oplus_onscreenfingerprint.c
