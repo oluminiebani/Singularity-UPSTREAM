@@ -6209,6 +6209,7 @@ int dsi_panel_enable(struct dsi_panel *panel)
 #endif
 
 #ifdef OPLUS_BUG_STABILITY
+	WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
 	panel->need_power_on_backlight = true;
 	set_oplus_display_power_status(OPLUS_DISPLAY_POWER_ON);
 #endif
@@ -6217,12 +6218,39 @@ int dsi_panel_enable(struct dsi_panel *panel)
 	return rc;
 }
 
+int dsi_panel_send_initial_timing_switch_locked(struct dsi_panel *panel)
+{
+	int rc = 0;
+	u32 refresh_rate = 0;
+	u32 last_fps = 0;
+
+	if (!panel || !panel->cur_mode)
+		return -EINVAL;
+
+	refresh_rate = panel->cur_mode->timing.refresh_rate;
+	last_fps = READ_ONCE(panel->oplus_priv.last_timing_switch_fps);
+
+	if (refresh_rate != 90 || last_fps == 90)
+		return 0;
+
+	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_TIMING_SWITCH);
+	if (rc) {
+		DSI_ERR("[%s] failed to send initial 90Hz timing switch cmds, rc=%d\n",
+		       panel->name, rc);
+		WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
+		return rc;
+	}
+
+	WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 90);
+	DSI_INFO("[%s] initial 90Hz timing switch after post-on-backlight: fps=%u\n",
+		 panel->name, refresh_rate);
+
+	return 0;
+}
+
 int dsi_panel_post_enable(struct dsi_panel *panel)
 {
 	int rc = 0;
-	int switch_rc = 0;
-	u32 refresh_rate = 0;
-	u32 last_fps = 0;
 
 	if (!panel) {
 		DSI_ERR("invalid params\n");
@@ -6239,24 +6267,6 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 		goto error;
 	}
 
-	if (panel->cur_mode)
-		refresh_rate = panel->cur_mode->timing.refresh_rate;
-	last_fps = READ_ONCE(panel->oplus_priv.last_timing_switch_fps);
-
-	if (refresh_rate == 90 && last_fps != 90) {
-		switch_rc = dsi_panel_tx_cmd_set(panel,
-						 DSI_CMD_SET_TIMING_SWITCH);
-		if (switch_rc) {
-			DSI_ERR("[%s] failed to send initial 90Hz timing switch cmds, rc=%d\n",
-				panel->name, switch_rc);
-			WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
-			rc = switch_rc;
-		} else {
-			WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 90);
-			DSI_INFO("[%s] initial 90Hz timing switch: fps=%u\n",
-				 panel->name, refresh_rate);
-		}
-	}
 error:
 	mutex_unlock(&panel->panel_lock);
 	return rc;

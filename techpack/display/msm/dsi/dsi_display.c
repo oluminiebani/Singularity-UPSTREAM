@@ -270,6 +270,7 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 	u32 bl_scale, bl_scale_sv;
 	u64 bl_temp;
 	int rc = 0;
+	int post_on_rc = 0;
 
 	if (dsi_display == NULL || dsi_display->panel == NULL)
 		return -EINVAL;
@@ -311,7 +312,8 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 			goto error;
 		}
 
-		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_POST_ON_BACKLIGHT);
+		post_on_rc = dsi_panel_tx_cmd_set(panel,
+						  DSI_CMD_POST_ON_BACKLIGHT);
 
 		rc = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
 					  DSI_CORE_CLK, DSI_CLK_OFF);
@@ -320,8 +322,15 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 			atomic_set(&panel->esd_pending, 0);
 		}
 
-		if (rc) {
+		if (post_on_rc) {
 			pr_err("[%s] failed to send DSI_CMD_POST_ON_BACKLIGHT cmds, rc=%d\n",
+			       panel->name, post_on_rc);
+			rc = post_on_rc;
+			goto error;
+		}
+
+		if (rc) {
+			pr_err("[%s] failed to disable DSI core clocks, rc=%d\n",
 			       panel->name, rc);
 			goto error;
 		}
@@ -358,6 +367,9 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 		       dsi_display->name, rc);
 		goto error;
 	}
+
+	if (bl_lvl)
+		dsi_panel_send_initial_timing_switch_locked(panel);
 
 	rc = dsi_panel_set_backlight(panel, (u32)bl_temp);
 	if (rc)
