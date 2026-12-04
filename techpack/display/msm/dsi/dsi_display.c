@@ -338,7 +338,25 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 		oplus_start_ffl_thread();
 	}
 #endif /* OPLUS_BUG_STABILITY */
-	panel->bl_config.bl_level = bl_lvl;
+	{
+		u32 prev_bl = panel->bl_config.bl_level;
+		u32 bl_max = panel->bl_config.bl_max_level;
+		u32 delta;
+		u32 sharp_thr;
+
+		delta = (bl_lvl > prev_bl) ? (bl_lvl - prev_bl) : (prev_bl - bl_lvl);
+		panel->bl_config.bl_level = bl_lvl;
+		sharp_thr = bl_max ? (bl_max / 4) : 200;
+
+		if (!bl_lvl || !prev_bl || delta >= sharp_thr) {
+			/*
+			 * Sharp brightness jump/drop (including 0->high flash and
+			 * return) or transition through zero: panel can lose 90Hz
+			 * timing on abrupt transitions; re-arm on next non-zero update.
+			 */
+			WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
+		}
+	}
 #ifdef OPLUS_BUG_STABILITY
 	if (oplus_ffl_trigger_in_progress())
 		goto error;

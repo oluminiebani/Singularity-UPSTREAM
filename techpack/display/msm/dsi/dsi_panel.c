@@ -5624,9 +5624,16 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 	} else {
 		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
 	}
-	if (rc)
+	if (rc) {
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n",
 		       panel->name, rc);
+	} else {
+		/*
+		 * AOD/LP exit can leave panel at low refresh without a timing
+		 * switch; re-arm 90Hz on next backlight/update.
+		 */
+		WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
+	}
 
 #ifdef OPLUS_BUG_STABILITY
 	if ((!strcmp(panel->oplus_priv.vendor_name, "AMS643YE01") ||
