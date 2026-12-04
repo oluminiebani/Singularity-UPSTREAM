@@ -6009,33 +6009,10 @@ int dsi_panel_fps_change(struct dsi_panel *panel)
 	return rc;
 }
 
-int dsi_panel_switch(struct dsi_panel *panel)
+static int dsi_panel_do_timing_switch_locked(struct dsi_panel *panel,
+					     u32 refresh_rate)
 {
 	int rc = 0;
-	u32 refresh_rate = 0;
-	u32 last_fps = 0;
-
-	if (!panel) {
-		DSI_ERR("Invalid params\n");
-		return -EINVAL;
-	}
-
-#if defined(OPLUS_FEATURE_PXLW_IRIS5)
-	if (iris_is_dual_supported() && panel->is_secondary)
-		return rc;
-#endif
-	mutex_lock(&panel->panel_lock);
-
-	if (panel->cur_mode)
-		refresh_rate = panel->cur_mode->timing.refresh_rate;
-	last_fps = READ_ONCE(panel->oplus_priv.last_timing_switch_fps);
-
-	if (refresh_rate && refresh_rate == last_fps) {
-		DSI_DEBUG("[%s] skip duplicate timing switch: fps=%u\n",
-			  panel->name, refresh_rate);
-		rc = 0;
-		goto skip_switch;
-	}
 
 #if defined(OPLUS_FEATURE_PXLW_IRIS5)
 	if (iris_is_chip_supported()) {
@@ -6072,6 +6049,39 @@ int dsi_panel_switch(struct dsi_panel *panel)
 			   refresh_rate);
 	else if (refresh_rate)
 		WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
+
+	return rc;
+}
+
+int dsi_panel_switch(struct dsi_panel *panel)
+{
+	int rc = 0;
+	u32 refresh_rate = 0;
+	u32 last_fps = 0;
+
+	if (!panel) {
+		DSI_ERR("Invalid params\n");
+		return -EINVAL;
+	}
+
+#if defined(OPLUS_FEATURE_PXLW_IRIS5)
+	if (iris_is_dual_supported() && panel->is_secondary)
+		return rc;
+#endif
+	mutex_lock(&panel->panel_lock);
+
+	if (panel->cur_mode)
+		refresh_rate = panel->cur_mode->timing.refresh_rate;
+	last_fps = READ_ONCE(panel->oplus_priv.last_timing_switch_fps);
+
+	if (refresh_rate && refresh_rate == last_fps) {
+		DSI_DEBUG("[%s] skip duplicate timing switch: fps=%u\n",
+			  panel->name, refresh_rate);
+		rc = 0;
+		goto skip_switch;
+	}
+
+	rc = dsi_panel_do_timing_switch_locked(panel, refresh_rate);
 
 skip_switch:
 #ifdef OPLUS_FEATURE_ADFR
@@ -6233,15 +6243,10 @@ int dsi_panel_send_initial_timing_switch_locked(struct dsi_panel *panel)
 	if (refresh_rate != 90 || last_fps == 90)
 		return 0;
 
-	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_TIMING_SWITCH);
-	if (rc) {
-		DSI_ERR("[%s] failed to send initial 90Hz timing switch cmds, rc=%d\n",
-		       panel->name, rc);
-		WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
+	rc = dsi_panel_do_timing_switch_locked(panel, refresh_rate);
+	if (rc)
 		return rc;
-	}
 
-	WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 90);
 	DSI_INFO("[%s] initial 90Hz timing switch after post-on-backlight: fps=%u\n",
 		 panel->name, refresh_rate);
 
