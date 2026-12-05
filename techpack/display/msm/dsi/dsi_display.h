@@ -755,6 +755,7 @@ int dsi_host_alloc_cmd_tx_buffer(struct dsi_display *display);
 int dsi_display_cmd_engine_enable(struct dsi_display *display);
 int dsi_display_cmd_engine_disable(struct dsi_display *display);
 #endif
+int dsi_display_rearm_90hz_timing(struct dsi_display *display);
 /*
  * dsi_display_get_panel_vfp - get panel vsync
  * @display: Pointer to private display structure

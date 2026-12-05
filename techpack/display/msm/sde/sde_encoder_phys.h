@@ -8,6 +8,7 @@
 
 #include <linux/jiffies.h>
 #include <linux/sde_rsc.h>
+#include <linux/workqueue.h>
 
 #include "sde_kms.h"
 #include "sde_hw_intf.h"

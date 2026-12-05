@@ -16,6 +16,28 @@
 #include "oplus_adfr.h"
 #endif
 
+#include "dsi_display.h"
+#include "sde_connector.h"
+#include <linux/workqueue.h>
+
+int dsi_display_rearm_90hz_timing(struct dsi_display *display);
+
+#define SDE_ENC_90HZ_SLOW_TE_NS		15800000ULL /* ~63Hz, catches 60Hz/58Hz */
+#define SDE_ENC_90HZ_FAST_TE_NS		20000000ULL /* ignore long idle gaps */
+#define SDE_ENC_90HZ_SLOW_TE_COUNT	4
+#define SDE_ENC_90HZ_REARM_COOLDOWN_NS	3000000000ULL /* 3s */
+
+static bool sde_encoder_phys_cmd_is_autorefresh_enabled(
+		struct sde_encoder_phys *phys_enc);
+
+static struct work_struct sde_enc_90hz_rearm_work;
+static struct sde_encoder_phys *sde_enc_90hz_rearm_phys;
+static bool sde_enc_90hz_rearm_pending;
+static ktime_t sde_enc_90hz_last_te_ts;
+static u32 sde_enc_90hz_slow_te_count;
+static ktime_t sde_enc_90hz_last_rearm_ts;
+static DEFINE_MUTEX(sde_enc_90hz_lock);
+
 #define SDE_DEBUG_CMDENC(e, fmt, ...) SDE_DEBUG("enc%d intf%d " fmt, \
 		(e) && (e)->base.parent ? \
 		(e)->base.parent->base.id : -1, \
@@ -268,6 +290,94 @@ static void sde_encoder_phys_cmd_autorefresh_done_irq(void *arg, int irq_idx)
 	wake_up_all(&cmd_enc->autorefresh.kickoff_wq);
 }
 
+static void sde_encoder_phys_cmd_90hz_rearm_work(struct work_struct *work)
+{
+	struct sde_encoder_phys *phys_enc;
+	struct drm_connector *conn;
+	struct dsi_display *display = NULL;
+
+	mutex_lock(&sde_enc_90hz_lock);
+	phys_enc = sde_enc_90hz_rearm_phys;
+	mutex_unlock(&sde_enc_90hz_lock);
+
+	if (phys_enc) {
+		conn = phys_enc->connector;
+		if (conn)
+			display = (struct dsi_display *)sde_connector_get_display(conn);
+	}
+	if (display)
+		dsi_display_rearm_90hz_timing(display);
+
+	mutex_lock(&sde_enc_90hz_lock);
+	sde_enc_90hz_rearm_pending = false;
+	mutex_unlock(&sde_enc_90hz_lock);
+}
+
+static void sde_encoder_phys_cmd_maybe_rearm_90hz(struct sde_encoder_phys *phys_enc,
+		struct sde_encoder_phys_cmd *cmd_enc, ktime_t ts)
+{
+	struct drm_display_mode *mode;
+	ktime_t last;
+	s64 delta_ns;
+
+	if (!phys_enc || !cmd_enc || !phys_enc->parent ||
+	    phys_enc->enable_state != SDE_ENC_ENABLED)
+		return;
+	if (!sde_encoder_phys_cmd_is_master(phys_enc))
+		return;
+
+	mutex_lock(&sde_enc_90hz_lock);
+	if (sde_enc_90hz_rearm_pending) {
+		mutex_unlock(&sde_enc_90hz_lock);
+		return;
+	}
+	if (sde_encoder_phys_cmd_is_autorefresh_enabled(phys_enc))
+		goto reset;
+	mode = &phys_enc->cached_mode;
+	if (!mode || mode->vrefresh != 90)
+		goto reset;
+
+	last = sde_enc_90hz_last_te_ts;
+	sde_enc_90hz_last_te_ts = ts;
+	if (!last) {
+		mutex_unlock(&sde_enc_90hz_lock);
+		return;
+	}
+	delta_ns = ktime_to_ns(ktime_sub(ts, last));
+	if (delta_ns < (s64)SDE_ENC_90HZ_SLOW_TE_NS ||
+	    delta_ns > (s64)SDE_ENC_90HZ_FAST_TE_NS) {
+		sde_enc_90hz_slow_te_count = 0;
+		mutex_unlock(&sde_enc_90hz_lock);
+		return;
+	}
+
+	sde_enc_90hz_slow_te_count++;
+	if (sde_enc_90hz_slow_te_count < SDE_ENC_90HZ_SLOW_TE_COUNT) {
+		mutex_unlock(&sde_enc_90hz_lock);
+		return;
+	}
+	sde_enc_90hz_slow_te_count = 0;
+	if (sde_enc_90hz_last_rearm_ts &&
+	    ktime_to_ns(ktime_sub(ts, sde_enc_90hz_last_rearm_ts)) <
+	    (s64)SDE_ENC_90HZ_REARM_COOLDOWN_NS) {
+		mutex_unlock(&sde_enc_90hz_lock);
+		return;
+	}
+
+	sde_enc_90hz_last_rearm_ts = ts;
+	sde_enc_90hz_rearm_pending = true;
+	sde_enc_90hz_rearm_phys = phys_enc;
+	mutex_unlock(&sde_enc_90hz_lock);
+
+	schedule_work(&sde_enc_90hz_rearm_work);
+	SDE_EVT32(DRMID(phys_enc->parent), (u32)(delta_ns / 1000), 90060);
+	return;
+reset:
+	sde_enc_90hz_slow_te_count = 0;
+	sde_enc_90hz_last_te_ts = 0;
+	mutex_unlock(&sde_enc_90hz_lock);
+}
+
 static void sde_encoder_phys_cmd_te_rd_ptr_irq(void *arg, int irq_idx)
 {
 	struct sde_encoder_phys *phys_enc = arg;
@@ -339,6 +449,10 @@ static void sde_encoder_phys_cmd_te_rd_ptr_irq(void *arg, int irq_idx)
 		}
 	}
 #endif /* OPLUS_FEATURE_ADFR */
+
+	if (te_timestamp)
+		sde_encoder_phys_cmd_maybe_rearm_90hz(phys_enc, cmd_enc,
+					      te_timestamp->timestamp);
 
 	atomic_add_unless(&cmd_enc->pending_vblank_cnt, -1, 0);
 	wake_up_all(&cmd_enc->pending_vblank_wq);
@@ -1489,6 +1603,15 @@ static void sde_encoder_phys_cmd_destroy(struct sde_encoder_phys *phys_enc)
 		SDE_ERROR("invalid encoder\n");
 		return;
 	}
+	mutex_lock(&sde_enc_90hz_lock);
+	if (sde_enc_90hz_rearm_phys == phys_enc) {
+		sde_enc_90hz_rearm_phys = NULL;
+		sde_enc_90hz_rearm_pending = false;
+		sde_enc_90hz_slow_te_count = 0;
+		sde_enc_90hz_last_te_ts = 0;
+	}
+	mutex_unlock(&sde_enc_90hz_lock);
+	cancel_work_sync(&sde_enc_90hz_rearm_work);
 	kfree(cmd_enc);
 }
 
@@ -2205,6 +2328,17 @@ struct sde_encoder_phys *sde_encoder_phys_cmd_init(
 	phys_enc->vblank_ctl_lock = p->vblank_ctl_lock;
 	cmd_enc->stream_sel = 0;
 	phys_enc->enable_state = SDE_ENC_DISABLED;
+	{
+		static bool rearm_work_inited;
+
+		mutex_lock(&sde_enc_90hz_lock);
+		if (!rearm_work_inited) {
+			INIT_WORK(&sde_enc_90hz_rearm_work,
+				  sde_encoder_phys_cmd_90hz_rearm_work);
+			rearm_work_inited = true;
+		}
+		mutex_unlock(&sde_enc_90hz_lock);
+	}
 	sde_encoder_phys_cmd_init_ops(&phys_enc->ops);
 	phys_enc->comp_type = p->comp_type;
 
