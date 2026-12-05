@@ -409,13 +409,6 @@ struct sde_encoder_phys_cmd {
 	struct list_head te_timestamp_list;
 	struct sde_encoder_phys_cmd_te_timestamp
 			te_timestamp[MAX_TE_PROFILE_COUNT];
-#ifdef OPLUS_BUG_STABILITY
-	ktime_t last_te_ts;
-	u32 slow_te_count;
-	ktime_t last_90hz_rearm_ts;
-	struct work_struct fps_90hz_rearm_work;
-	bool fps_90hz_rearm_pending;
-#endif
 };
 
 /**

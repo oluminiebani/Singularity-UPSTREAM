@@ -15,11 +15,6 @@
 #ifdef OPLUS_FEATURE_ADFR
 #include "oplus_adfr.h"
 #endif
-#ifdef OPLUS_BUG_STABILITY
-#include "dsi_display.h"
-#include "sde_connector.h"
-#include <linux/workqueue.h>
-#endif
 
 #define SDE_DEBUG_CMDENC(e, fmt, ...) SDE_DEBUG("enc%d intf%d " fmt, \
 		(e) && (e)->base.parent ? \
@@ -37,10 +32,6 @@
 #define PP_TIMEOUT_MAX_TRIALS	4
 #ifdef OPLUS_BUG_STABILITY
 #define PP_TIMEOUT_BAD_TRIALS	10
-#define SDE_ENC_90HZ_SLOW_TE_NS		15800000ULL /* ~63Hz, catches 60Hz/58Hz */
-#define SDE_ENC_90HZ_FAST_TE_NS		20000000ULL /* ignore long idle gaps */
-#define SDE_ENC_90HZ_SLOW_TE_COUNT	4
-#define SDE_ENC_90HZ_REARM_COOLDOWN_NS	3000000000ULL /* 3s */
 #endif
 
 /*
@@ -277,74 +268,6 @@ static void sde_encoder_phys_cmd_autorefresh_done_irq(void *arg, int irq_idx)
 	wake_up_all(&cmd_enc->autorefresh.kickoff_wq);
 }
 
-#ifdef OPLUS_BUG_STABILITY
-static void sde_encoder_phys_cmd_90hz_rearm_work(struct work_struct *work)
-{
-	struct sde_encoder_phys_cmd *cmd_enc = container_of(work,
-			struct sde_encoder_phys_cmd, fps_90hz_rearm_work);
-	struct sde_encoder_phys *phys_enc = &cmd_enc->base;
-	struct drm_connector *conn;
-	struct dsi_display *display;
-
-	conn = phys_enc->connector;
-	if (!conn)
-		goto done;
-	display = (struct dsi_display *)sde_connector_get_display(conn);
-	if (display)
-		dsi_display_rearm_90hz_timing(display);
-done:
-	cmd_enc->fps_90hz_rearm_pending = false;
-}
-
-static void sde_encoder_phys_cmd_maybe_rearm_90hz(struct sde_encoder_phys *phys_enc,
-		struct sde_encoder_phys_cmd *cmd_enc, ktime_t ts)
-{
-	struct drm_display_mode *mode;
-	ktime_t last;
-	s64 delta_ns;
-
-	if (!phys_enc || !cmd_enc || !phys_enc->parent ||
-	    phys_enc->enable_state != SDE_ENC_ENABLED)
-		return;
-	if (!sde_encoder_phys_cmd_is_master(phys_enc) ||
-	    cmd_enc->fps_90hz_rearm_pending)
-		return;
-	if (sde_encoder_phys_cmd_is_autorefresh_enabled(phys_enc))
-		goto reset;
-	mode = &phys_enc->cached_mode;
-	if (!mode || mode->vrefresh != 90)
-		goto reset;
-
-	last = cmd_enc->last_te_ts;
-	cmd_enc->last_te_ts = ts;
-	if (!last)
-		return;
-	delta_ns = ktime_to_ns(ktime_sub(ts, last));
-	if (delta_ns < (s64)SDE_ENC_90HZ_SLOW_TE_NS ||
-	    delta_ns > (s64)SDE_ENC_90HZ_FAST_TE_NS) {
-		cmd_enc->slow_te_count = 0;
-		return;
-	}
-
-	cmd_enc->slow_te_count++;
-	if (cmd_enc->slow_te_count < SDE_ENC_90HZ_SLOW_TE_COUNT)
-		return;
-	cmd_enc->slow_te_count = 0;
-	if (cmd_enc->last_90hz_rearm_ts &&
-	    ktime_to_ns(ktime_sub(ts, cmd_enc->last_90hz_rearm_ts)) <
-	    (s64)SDE_ENC_90HZ_REARM_COOLDOWN_NS)
-		return;
-
-	cmd_enc->last_90hz_rearm_ts = ts;
-	cmd_enc->fps_90hz_rearm_pending = true;
-	schedule_work(&cmd_enc->fps_90hz_rearm_work);
-	SDE_EVT32(DRMID(phys_enc->parent), (u32)(delta_ns / 1000), 90060);
-	return;
-reset:
-	cmd_enc->slow_te_count = 0;
-}
-#endif
-
 static void sde_encoder_phys_cmd_te_rd_ptr_irq(void *arg, int irq_idx)
 {
 	struct sde_encoder_phys *phys_enc = arg;
@@ -416,12 +339,6 @@ static void sde_encoder_phys_cmd_te_rd_ptr_irq(void *arg, int irq_idx)
 		}
 	}
 #endif /* OPLUS_FEATURE_ADFR */
-
-#ifdef OPLUS_BUG_STABILITY
-	if (te_timestamp)
-		sde_encoder_phys_cmd_maybe_rearm_90hz(phys_enc, cmd_enc,
-						      te_timestamp->timestamp);
-#endif
 
 	atomic_add_unless(&cmd_enc->pending_vblank_cnt, -1, 0);
 	wake_up_all(&cmd_enc->pending_vblank_wq);
@@ -1572,9 +1489,6 @@ static void sde_encoder_phys_cmd_destroy(struct sde_encoder_phys *phys_enc)
 		SDE_ERROR("invalid encoder\n");
 		return;
 	}
-#ifdef OPLUS_BUG_STABILITY
-	cancel_work_sync(&cmd_enc->fps_90hz_rearm_work);
-#endif
 	kfree(cmd_enc);
 }
 
@@ -2291,14 +2205,6 @@ struct sde_encoder_phys *sde_encoder_phys_cmd_init(
 	phys_enc->vblank_ctl_lock = p->vblank_ctl_lock;
 	cmd_enc->stream_sel = 0;
 	phys_enc->enable_state = SDE_ENC_DISABLED;
-#ifdef OPLUS_BUG_STABILITY
-	cmd_enc->last_te_ts = 0;
-	cmd_enc->slow_te_count = 0;
-	cmd_enc->last_90hz_rearm_ts = 0;
-	cmd_enc->fps_90hz_rearm_pending = false;
-	INIT_WORK(&cmd_enc->fps_90hz_rearm_work,
-		  sde_encoder_phys_cmd_90hz_rearm_work);
-#endif
 	sde_encoder_phys_cmd_init_ops(&phys_enc->ops);
 	phys_enc->comp_type = p->comp_type;
 

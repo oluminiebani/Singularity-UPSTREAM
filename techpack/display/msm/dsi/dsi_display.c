@@ -517,47 +517,6 @@ int iris_display_cmd_engine_disable(struct dsi_display *display)
 }
 #endif
 
-#ifdef OPLUS_BUG_STABILITY
-int dsi_display_rearm_90hz_timing(struct dsi_display *display)
-{
-	struct dsi_panel *panel;
-	int rc = 0;
-
-	if (!display || !display->panel)
-		return -EINVAL;
-
-	panel = display->panel;
-	mutex_lock(&panel->panel_lock);
-	if (!dsi_panel_initialized(panel) || !panel->cur_mode ||
-	    panel->cur_mode->timing.refresh_rate != 90 ||
-	    get_oplus_display_power_status() != OPLUS_DISPLAY_POWER_ON) {
-		mutex_unlock(&panel->panel_lock);
-		return 0;
-	}
-
-	rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
-				  DSI_CORE_CLK, DSI_CLK_ON);
-	if (rc) {
-		mutex_unlock(&panel->panel_lock);
-		return rc;
-	}
-
-	WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
-	rc = dsi_panel_send_initial_timing_switch_locked(panel);
-	if (rc)
-		DSI_ERR("[%s] 90Hz timing rearm failed, rc=%d\n",
-			display->name, rc);
-	else
-		DSI_INFO("[%s] 90Hz timing rearmed after slow TE\n",
-			 display->name);
-
-	(void)dsi_display_clk_ctrl(display->dsi_clk_handle,
-				   DSI_CORE_CLK, DSI_CLK_OFF);
-	mutex_unlock(&panel->panel_lock);
-	return rc;
-}
-#endif
-
 static void dsi_display_aspace_cb_locked(void *cb_data, bool is_detach)
 {
 	struct dsi_display *display;
