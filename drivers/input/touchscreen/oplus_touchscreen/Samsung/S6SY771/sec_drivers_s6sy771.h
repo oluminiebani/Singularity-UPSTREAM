@@ -298,6 +298,7 @@ struct chip_data_s6sy771 {
 	bool is_power_down;
 	struct hw_resource *hw_res;
 	bool cal_needed;
+	bool hw_reset_on_resume;
 	uint32_t flash_page_size;
 	uint8_t touch_direction;
 	u8 first_event[SEC_EVENT_BUFF_SIZE];
