@@ -66,6 +66,12 @@ static bool sec_get_cal_status(struct seq_file *s, void *chip_data);
 
 /*************************** start of global variable delcare****************************************/
 static struct chip_data_s6sy771 *g_chip_info;
+/* Set when the panel enters gesture/low-power at suspend, so the next
+ * resume can force a full HW reset to recover a latched (IRQ-dead)
+ * controller. File-local because the CI build applies this .c on top
+ * of the V17 tag and does not pick up the matching header change.
+ */
+static bool s6sy771_hw_reset_on_resume;
 /**************************** end of global variable delcare*****************************************/
 
 /****** Start of other functions that work for oplus_touchpanel_operations callbacks***********/
@@ -149,7 +155,7 @@ static int sec_enable_black_gesture(struct chip_data_s6sy771 *chip_info,
 		TPD_INFO("%s: %d times %s black gesture success\n", __func__, i,
 			 enable ? "enter" : "exit");
 		if (enable)
-			chip_info->hw_reset_on_resume = true;
+			s6sy771_hw_reset_on_resume = true;
 	}
 	return ret;
 }
@@ -910,8 +916,8 @@ static int sec_reset(void *chip_data)
 
 	was_power_down = chip_info->is_power_down;
 	if (!was_power_down) {
-		if (chip_info->hw_reset_on_resume) {
-			chip_info->hw_reset_on_resume = false;
+		if (s6sy771_hw_reset_on_resume) {
+			s6sy771_hw_reset_on_resume = false;
 			TPD_INFO("%s: forced hw reset after sleep/gesture\n",
 				 __func__);
 			return sec_hw_reset_and_sense(chip_info);
@@ -1004,9 +1010,9 @@ static void sec_resume_sync(void *chip_data)
 		return;
 	}
 
-	if (chip_info->hw_reset_on_resume &&
+	if (s6sy771_hw_reset_on_resume &&
 	    chip_info->fingerprint_status != FINGERPRINT_DOWN_DETECT) {
-		chip_info->hw_reset_on_resume = false;
+		s6sy771_hw_reset_on_resume = false;
 		TPD_INFO("%s: forced hw reset after sleep/gesture\n", __func__);
 		sec_hw_reset_and_sense(chip_info);
 		return;
