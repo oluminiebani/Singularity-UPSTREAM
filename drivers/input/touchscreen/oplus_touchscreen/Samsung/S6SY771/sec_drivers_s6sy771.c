@@ -850,6 +850,7 @@ EXPORT_SYMBOL(sec_refresh_switch);
 static int sec_reset(void *chip_data)
 {
 	int ret = 0;
+	int ready = 0;
 	bool was_power_down;
 	struct chip_data_s6sy771 *chip_info =
 		(struct chip_data_s6sy771 *)chip_data;
@@ -858,9 +859,43 @@ static int sec_reset(void *chip_data)
 
 	was_power_down = chip_info->is_power_down;
 	if (!was_power_down) {
-		/* Avoid toggling reset_gpio on refurbished panel while powered, just re-enable sense */
+		/* Exit gesture/low-power mode first, then enable sense. */
+		touch_i2c_write_word(chip_info->client, SEC_CMD_WAKEUP_GESTURE_MODE, 0x0000);
+		touch_i2c_write_byte(chip_info->client, SEC_CMD_SET_POWER_MODE, 0x00);
+		sec_mdelay(10);
+
 		ret = touch_i2c_write_block(chip_info->client, SEC_CMD_SENSE_ON, 0, NULL);
-		TPD_INFO("%s: soft sense on %s\n", __func__, (ret < 0) ? "failed" : "success");
+		if (ret >= 0) {
+			ready = touch_i2c_read_byte(chip_info->client, SEC_CMD_SET_POWER_MODE);
+			if (ready < 0) {
+				ret = ready;
+			} else if ((u8)ready != 0x00) {
+				TPD_INFO("%s: unexpected power mode 0x%02x after soft wake\n",
+					 __func__, ready);
+				ret = -EIO;
+			}
+		}
+		TPD_INFO("%s: soft wake %s (sense_on/power_mode check)\n", __func__,
+			 (ret < 0) ? "failed" : "success");
+
+		if (ret < 0) {
+			/* SENSE_ON/readiness check failed: HW reset fallback. */
+			if (gpio_is_valid(chip_info->hw_res->reset_gpio)) {
+				TPD_INFO("%s: hw reset fallback\n", __func__);
+				gpio_direction_output(chip_info->hw_res->reset_gpio, 0);
+				sec_mdelay(10);
+				gpio_direction_output(chip_info->hw_res->reset_gpio, 1);
+				sec_mdelay(RESET_TO_NORMAL_TIME);
+				ret = sec_wait_for_ready(chip_info, SEC_ACK_BOOT_COMPLETE);
+				if (ret < 0)
+					TPD_INFO("%s: boot-complete ACK timed out\n", __func__);
+			} else {
+				TPD_INFO("%s: no reset_gpio for hw fallback\n", __func__);
+			}
+			ret = touch_i2c_write_block(chip_info->client, SEC_CMD_SENSE_ON, 0, NULL);
+			TPD_INFO("%s: fallback sense on %s\n", __func__,
+				 (ret < 0) ? "failed" : "success");
+		}
 		return ret;
 	}
 
