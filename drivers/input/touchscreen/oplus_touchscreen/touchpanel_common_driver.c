@@ -9582,7 +9582,12 @@ static void speedup_resume(struct work_struct *work)
 	if (!ts->skip_reset_in_resume && !ts->fp_info.touch_state) {
 		if (!ts->lcd_trigger_load_tp_fw_support) {
 			ts->ts_ops->reset(ts->chip_data);
+		} else {
+			TPD_INFO("skip reset in resume: lcd_trigger_load_tp_fw_support\n");
 		}
+	} else {
+		TPD_INFO("skip reset in resume: skip_reset=%d fp_touch_state=%d\n",
+			 ts->skip_reset_in_resume, ts->fp_info.touch_state);
 	}
 
 	//step4:If use resume notify, exit wait first

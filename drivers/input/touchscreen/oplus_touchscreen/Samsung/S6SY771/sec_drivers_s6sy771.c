@@ -53,6 +53,7 @@
 /*************************** start of function delcare****************************************/
 static void sec_mdelay(unsigned int ms);
 static int sec_reset(void *chip_data);
+static void sec_resume_sync(void *chip_data);
 static int sec_power_control(void *chip_data, bool enable);
 static int sec_get_verify_result(struct chip_data_s6sy771 *chip_info);
 static int sec_read_mutual(struct chip_data_s6sy771 *chip_info, u8 type,
@@ -943,6 +944,63 @@ static int sec_reset(void *chip_data)
 	TPD_INFO("%s: write sense on %s\n", __func__, (ret < 0) ? "failed" : "success");
 
 	return ret;
+}
+
+static void sec_resume_sync(void *chip_data)
+{
+	struct chip_data_s6sy771 *chip_info =
+		(struct chip_data_s6sy771 *)chip_data;
+	int power_mode = -1;
+	int ret = 0;
+	int i = 0;
+
+	if (chip_info->is_power_down) {
+		TPD_INFO("%s: skip, panel is powered down\n", __func__);
+		return;
+	}
+
+	ret = touch_i2c_write_word(chip_info->client,
+				   SEC_CMD_WAKEUP_GESTURE_MODE, 0x0000);
+	power_mode = touch_i2c_read_byte(chip_info->client,
+					 SEC_CMD_SET_POWER_MODE);
+	TPD_INFO("%s: gesture off ret=%d, power mode before=0x%02x\n",
+		 __func__, ret, power_mode);
+
+	for (i = 0; (i < 10) && (power_mode != 0x00); i++) {
+		touch_i2c_write_byte(chip_info->client, SEC_CMD_SET_POWER_MODE,
+				     0x00);
+		sec_mdelay(10);
+		power_mode = touch_i2c_read_byte(chip_info->client,
+						 SEC_CMD_SET_POWER_MODE);
+	}
+
+	if (power_mode != 0x00) {
+		TPD_INFO("%s: power mode 0x%02x, hw reset fallback\n",
+			 __func__, power_mode);
+		if (gpio_is_valid(chip_info->hw_res->reset_gpio)) {
+			gpio_direction_output(chip_info->hw_res->reset_gpio, 0);
+			sec_mdelay(10);
+			gpio_direction_output(chip_info->hw_res->reset_gpio, 1);
+			sec_mdelay(RESET_TO_NORMAL_TIME);
+			ret = sec_wait_for_ready(chip_info,
+						 SEC_ACK_BOOT_COMPLETE);
+			if (ret < 0)
+				TPD_INFO("%s: boot-complete ACK timed out\n",
+					 __func__);
+		}
+		power_mode = touch_i2c_read_byte(chip_info->client,
+						 SEC_CMD_SET_POWER_MODE);
+	}
+
+	ret = touch_i2c_write_block(chip_info->client, SEC_CMD_SENSE_ON, 0,
+				    NULL);
+	if (ret < 0) {
+		sec_mdelay(10);
+		ret = touch_i2c_write_block(chip_info->client,
+					    SEC_CMD_SENSE_ON, 0, NULL);
+	}
+	TPD_INFO("%s: power mode=0x%02x retries=%d sense on %s\n", __func__,
+		 power_mode, i, (ret < 0) ? "failed" : "success");
 }
 
 static int sec_ftm_process(void *chip_data)
@@ -2118,6 +2176,7 @@ static struct oplus_touchpanel_operations sec_ops = {
 	.get_vendor = sec_get_vendor,
 	.get_chip_info = sec_get_chip_info,
 	.reset = sec_reset,
+	.specific_resume_operate = sec_resume_sync,
 	.power_control = sec_power_control,
 	.fw_check = sec_fw_check,
 	.fw_update = sec_fw_update,
