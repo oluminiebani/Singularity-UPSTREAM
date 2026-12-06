@@ -386,8 +386,16 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 		goto error;
 	}
 
-	if (bl_lvl)
-		dsi_panel_send_initial_timing_switch_locked(panel);
+	if (bl_lvl) {
+		int initial_switch_rc = dsi_panel_send_initial_timing_switch_locked(panel);
+
+		if (initial_switch_rc) {
+			DSI_ERR("[%s] failed to send initial 90Hz timing switch, rc=%d\n",
+				panel->name, initial_switch_rc);
+			rc = initial_switch_rc;
+			goto error;
+		}
+	}
 
 	rc = dsi_panel_set_backlight(panel, (u32)bl_temp);
 	if (rc)
@@ -442,8 +450,6 @@ int dsi_display_rearm_90hz_timing(struct dsi_display *display)
 	cur_mode = display->panel->cur_mode;
 	WRITE_ONCE(display->panel->oplus_priv.last_timing_switch_fps, 0);
 	rc = dsi_panel_send_initial_timing_switch_locked(display->panel);
-	(void)dsi_display_clk_ctrl(display->dsi_clk_handle,
-			DSI_CORE_CLK, DSI_CLK_OFF);
 	mutex_unlock(&display->panel->panel_lock);
 
 	if (rc)

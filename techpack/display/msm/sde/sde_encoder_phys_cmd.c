@@ -1603,6 +1603,8 @@ static void sde_encoder_phys_cmd_destroy(struct sde_encoder_phys *phys_enc)
 		SDE_ERROR("invalid encoder\n");
 		return;
 	}
+	cancel_work_sync(&sde_enc_90hz_rearm_work);
+
 	mutex_lock(&sde_enc_90hz_lock);
 	if (sde_enc_90hz_rearm_phys == phys_enc) {
 		sde_enc_90hz_rearm_phys = NULL;
@@ -1611,7 +1613,6 @@ static void sde_encoder_phys_cmd_destroy(struct sde_encoder_phys *phys_enc)
 		sde_enc_90hz_last_te_ts = 0;
 	}
 	mutex_unlock(&sde_enc_90hz_lock);
-	cancel_work_sync(&sde_enc_90hz_rearm_work);
 	kfree(cmd_enc);
 }
 

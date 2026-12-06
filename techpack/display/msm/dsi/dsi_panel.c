@@ -5995,6 +5995,9 @@ int dsi_panel_fps_change(struct dsi_panel *panel)
 	refresh_rate = panel->cur_mode->timing.refresh_rate;
 	last_fps = READ_ONCE(panel->oplus_priv.last_timing_switch_fps);
 
+	if (refresh_rate == last_fps)
+		return 0;
+
 	if (refresh_rate == 60 || refresh_rate == 120) {
 		if (last_fps == 90) {
 			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_FPS_CHANGE);
