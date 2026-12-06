@@ -3930,8 +3930,8 @@ void scheduler_tick(void)
 	if (early_notif)
 		flag = SCHED_CPUFREQ_WALT | SCHED_CPUFREQ_EARLY_DET;
 
-	cpufreq_update_util(rq, flag);
 	rq_unlock(rq, &rf);
+	cpufreq_update_util(rq, flag);
 
 	perf_event_task_tick();
 
