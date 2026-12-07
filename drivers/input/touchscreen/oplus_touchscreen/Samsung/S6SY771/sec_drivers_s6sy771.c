@@ -66,12 +66,6 @@ static bool sec_get_cal_status(struct seq_file *s, void *chip_data);
 
 /*************************** start of global variable delcare****************************************/
 static struct chip_data_s6sy771 *g_chip_info;
-/* Set when the panel enters gesture/low-power at suspend, so the next
- * resume can force a full HW reset to recover a latched (IRQ-dead)
- * controller. File-local because the CI build applies this .c on top
- * of the V17 tag and does not pick up the matching header change.
- */
-static bool s6sy771_hw_reset_on_resume;
 /**************************** end of global variable delcare*****************************************/
 
 /****** Start of other functions that work for oplus_touchpanel_operations callbacks***********/
@@ -154,8 +148,6 @@ static int sec_enable_black_gesture(struct chip_data_s6sy771 *chip_info,
 	} else {
 		TPD_INFO("%s: %d times %s black gesture success\n", __func__, i,
 			 enable ? "enter" : "exit");
-		if (enable)
-			s6sy771_hw_reset_on_resume = true;
 	}
 	return ret;
 }
@@ -874,40 +866,9 @@ static int sec_check_ready(struct chip_data_s6sy771 *chip_info)
 	return 0;
 }
 
-static int sec_hw_reset_and_sense(struct chip_data_s6sy771 *chip_info)
-{
-	int ret;
-
-	TPD_INFO("%s: full hw reset\n", __func__);
-	if (gpio_is_valid(chip_info->hw_res->reset_gpio)) {
-		gpio_direction_output(chip_info->hw_res->reset_gpio, 0);
-		sec_mdelay(10);
-		gpio_direction_output(chip_info->hw_res->reset_gpio, 1);
-	} else {
-		ret = touch_i2c_write_block(chip_info->client,
-					    SEC_CMD_SOFT_RESET, 0, NULL);
-		if (ret < 0) {
-			TPD_INFO("%s: soft reset write failed\n", __func__);
-			return ret;
-		}
-	}
-	sec_mdelay(RESET_TO_NORMAL_TIME);
-
-	ret = sec_wait_for_ready(chip_info, SEC_ACK_BOOT_COMPLETE);
-	if (ret < 0)
-		TPD_INFO("%s: boot-complete ACK timed out\n", __func__);
-
-	ret = touch_i2c_write_block(chip_info->client, SEC_CMD_SENSE_ON, 0,
-				    NULL);
-	TPD_INFO("%s: sense on %s\n", __func__,
-		 (ret < 0) ? "failed" : "success");
-	return ret;
-}
-
 static int sec_reset(void *chip_data)
 {
 	int ret = 0;
-	int ready = 0;
 	bool was_power_down;
 	struct chip_data_s6sy771 *chip_info =
 		(struct chip_data_s6sy771 *)chip_data;
@@ -916,38 +877,11 @@ static int sec_reset(void *chip_data)
 
 	was_power_down = chip_info->is_power_down;
 	if (!was_power_down) {
-		if (s6sy771_hw_reset_on_resume) {
-			s6sy771_hw_reset_on_resume = false;
-			TPD_INFO("%s: forced hw reset after sleep/gesture\n",
-				 __func__);
-			return sec_hw_reset_and_sense(chip_info);
-		}
-		/* Exit gesture/low-power mode first, then enable sense. */
-		touch_i2c_write_word(chip_info->client, SEC_CMD_WAKEUP_GESTURE_MODE, 0x0000);
-		touch_i2c_write_byte(chip_info->client, SEC_CMD_SET_POWER_MODE, 0x00);
-		sec_mdelay(10);
-
+		/* Avoid toggling reset_gpio on refurbished panel while
+		 * powered, just re-enable sense.
+		 */
 		ret = touch_i2c_write_block(chip_info->client, SEC_CMD_SENSE_ON, 0, NULL);
-		if (ret >= 0) {
-			ready = touch_i2c_read_byte(chip_info->client, SEC_CMD_SET_POWER_MODE);
-			if (ready < 0) {
-				ret = ready;
-			} else if ((u8)ready != 0x00) {
-				TPD_INFO("%s: unexpected power mode 0x%02x after soft wake\n",
-					 __func__, ready);
-				ret = -EIO;
-			} else if (sec_check_ready(chip_info) < 0) {
-				ret = -EIO;
-			}
-		}
-		TPD_INFO("%s: soft wake %s (sense_on/power_mode/status check)\n",
-			 __func__, (ret < 0) ? "failed" : "success");
-
-		if (ret < 0) {
-			/* Soft wake/readiness check failed: full HW reset fallback. */
-			TPD_INFO("%s: hw reset fallback\n", __func__);
-			return sec_hw_reset_and_sense(chip_info);
-		}
+		TPD_INFO("%s: soft sense on %s\n", __func__, (ret < 0) ? "failed" : "success");
 		return ret;
 	}
 
@@ -1010,14 +944,6 @@ static void sec_resume_sync(void *chip_data)
 		return;
 	}
 
-	if (s6sy771_hw_reset_on_resume &&
-	    chip_info->fingerprint_status != FINGERPRINT_DOWN_DETECT) {
-		s6sy771_hw_reset_on_resume = false;
-		TPD_INFO("%s: forced hw reset after sleep/gesture\n", __func__);
-		sec_hw_reset_and_sense(chip_info);
-		return;
-	}
-
 	ret = touch_i2c_write_word(chip_info->client,
 				   SEC_CMD_WAKEUP_GESTURE_MODE, 0x0000);
 	power_mode = touch_i2c_read_byte(chip_info->client,
@@ -1032,18 +958,9 @@ static void sec_resume_sync(void *chip_data)
 		power_mode = touch_i2c_read_byte(chip_info->client,
 						 SEC_CMD_SET_POWER_MODE);
 	}
-
-	if (power_mode != 0x00) {
-		TPD_INFO("%s: power mode 0x%02x, hw reset fallback\n",
-			 __func__, power_mode);
-		ret = sec_hw_reset_and_sense(chip_info);
-		power_mode = touch_i2c_read_byte(chip_info->client,
-						 SEC_CMD_SET_POWER_MODE);
-		TPD_INFO("%s: power mode=0x%02x retries=%d sense on %s\n",
-			 __func__, power_mode, i,
-			 (ret < 0) ? "failed" : "success");
-		return;
-	}
+	if (power_mode != 0x00)
+		TPD_INFO("%s: power mode 0x%02x after retries\n", __func__,
+			 power_mode);
 
 	ret = touch_i2c_write_block(chip_info->client, SEC_CMD_SENSE_ON, 0,
 				    NULL);
@@ -1053,12 +970,8 @@ static void sec_resume_sync(void *chip_data)
 					    SEC_CMD_SENSE_ON, 0, NULL);
 	}
 	if ((ret >= 0) && (sec_check_ready(chip_info) < 0))
-		ret = -EIO;
-	if (ret < 0) {
-		TPD_INFO("%s: controller not ready, hw reset fallback\n",
+		TPD_INFO("%s: controller not ready after soft sense on\n",
 			 __func__);
-		ret = sec_hw_reset_and_sense(chip_info);
-	}
 	TPD_INFO("%s: power mode=0x%02x retries=%d sense on %s\n", __func__,
 		 power_mode, i, (ret < 0) ? "failed" : "success");
 }
