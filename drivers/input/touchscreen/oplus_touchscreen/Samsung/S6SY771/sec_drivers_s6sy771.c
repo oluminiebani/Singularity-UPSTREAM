@@ -940,8 +940,19 @@ static void sec_resume_sync(void *chip_data)
 	int i = 0;
 
 	if (chip_info->is_power_down) {
-		TPD_INFO("%s: skip, panel is powered down\n", __func__);
-		return;
+		/*
+		 * reset() may have been skipped (e.g. fingerprint touch_state
+		 * set) while the panel was already powered down by MODE_SLEEP.
+		 * Power it up here instead of returning and leaving it dead.
+		 */
+		TPD_INFO("%s: panel powered down, power it up first\n",
+			 __func__);
+		ret = sec_reset(chip_info);
+		if (chip_info->is_power_down) {
+			TPD_INFO("%s: power up failed (%d), skip sync\n",
+				 __func__, ret);
+			return;
+		}
 	}
 
 	ret = touch_i2c_write_word(chip_info->client,
@@ -972,8 +983,10 @@ static void sec_resume_sync(void *chip_data)
 	if ((ret >= 0) && (sec_check_ready(chip_info) < 0))
 		TPD_INFO("%s: controller not ready after soft sense on\n",
 			 __func__);
-	TPD_INFO("%s: power mode=0x%02x retries=%d sense on %s\n", __func__,
-		 power_mode, i, (ret < 0) ? "failed" : "success");
+	TPD_INFO("%s: power mode=0x%02x retries=%d sense on %s\n",
+		 __func__, power_mode, i, (ret < 0) ? "failed" : "success");
+	/* IRQ ownership is restored by the common resume path after this. */
+	chip_info->irq_disabled = false;
 }
 
 static int sec_ftm_process(void *chip_data)
@@ -1061,9 +1074,15 @@ static int sec_power_control(void *chip_data, bool enable)
 		TPD_INFO("%s: write sense on %s\n", __func__,
 			 (ret < 0) ? "failed" : "success");
 		chip_info->is_power_down = false;
-		enable_irq(chip_info->client->irq);
+		if (chip_info->irq_disabled) {
+			enable_irq(chip_info->client->irq);
+			chip_info->irq_disabled = false;
+		}
 	} else {
-		disable_irq_nosync(chip_info->client->irq);
+		if (!chip_info->irq_disabled) {
+			disable_irq_nosync(chip_info->client->irq);
+			chip_info->irq_disabled = true;
+		}
 
 		if (gpio_is_valid(chip_info->hw_res->reset_gpio)) {
 			TPD_INFO("Set the reset_gpio 0\n");

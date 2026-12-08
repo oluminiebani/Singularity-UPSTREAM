@@ -9068,6 +9068,8 @@ int register_common_touch_device(struct touchpanel_data *pdata)
 	ts->ws = wakeup_source_register(ts->dev, dev_name(ts->dev));
 	ts->tp_wakelock = wakeup_source_register(ts->dev, "tp_wakelock");
 	ts->i2c_ready = true;
+	ts->i2c_irq_wake_enabled = false;
+	ts->i2c_irq_disabled = false;
 	ts->loading_fw = false;
 	ts->hall_status = false;
 	ts->is_suspended = 0;
@@ -9601,6 +9603,10 @@ static void speedup_resume(struct work_struct *work)
 			if (!timed_out && ts->ts_ops->resume_timedout_operate) {
 				ts->ts_ops->resume_timedout_operate(
 					ts->chip_data);
+				if (!ts->irq_trigger_hdl_support &&
+				    ts->int_mode == BANNABLE) {
+					tp_register_irq_func(ts);
+				}
 				ts->suspend_state = TP_SPEEDUP_RESUME_COMPLETE;
 				TPD_INFO("%s: end!\n", __func__);
 				if (ts->thermal_detect_support &&
@@ -9800,28 +9806,41 @@ static int fb_notifier_callback(struct notifier_block *self,
 void tp_i2c_suspend(struct touchpanel_data *ts)
 {
 	ts->i2c_ready = false;
+
+	/* Do not stack disable_irq()/enable_irq_wake() on repeated suspends */
+	if (ts->i2c_irq_disabled || ts->i2c_irq_wake_enabled)
+		return;
+
 	if (ts->black_gesture_support || ts->fingerprint_underscreen_support) {
 		if ((ts->gesture_enable & 0x01) == 1 || ts->fp_enable) {
 			/*enable gpio wake system through interrupt*/
-			enable_irq_wake(ts->irq);
-			return;
+			if (enable_irq_wake(ts->irq) == 0) {
+				ts->i2c_irq_wake_enabled = true;
+				return;
+			}
+			TPD_INFO("%s: enable_irq_wake failed, disable irq\n",
+				 __func__);
 		}
 	}
 	disable_irq(ts->irq);
+	ts->i2c_irq_disabled = true;
 }
 
 void tp_i2c_resume(struct touchpanel_data *ts)
 {
-	if (ts->black_gesture_support || ts->fingerprint_underscreen_support) {
-		if ((ts->gesture_enable & 0x01) == 1 || ts->fp_enable) {
-			/*disable gpio wake system through intterrupt*/
-			disable_irq_wake(ts->irq);
-			goto OUT;
-		}
+	/*
+	 * Restore exactly what tp_i2c_suspend changed. gesture/fp state can
+	 * change while suspended, so re-evaluating it here would leave the
+	 * IRQ disabled (or double enable it) after resume.
+	 */
+	if (ts->i2c_irq_wake_enabled) {
+		disable_irq_wake(ts->irq);
+		ts->i2c_irq_wake_enabled = false;
+	} else if (ts->i2c_irq_disabled) {
+		enable_irq(ts->irq);
+		ts->i2c_irq_disabled = false;
 	}
-	enable_irq(ts->irq);
 
-OUT:
 	ts->i2c_ready = true;
 	if (((ts->black_gesture_support ||
 	      ts->fingerprint_underscreen_support) &&
@@ -9835,32 +9854,37 @@ OUT:
 void tp_i2c_suspend(struct touchpanel_data *ts)
 {
 	ts->i2c_ready = false;
+
+	if (ts->i2c_irq_disabled || ts->i2c_irq_wake_enabled)
+		return;
+
 	if (ts->black_gesture_support || ts->fingerprint_underscreen_support) {
 		if ((ts->gesture_enable & 0x01) == 1 || ts->fp_enable) {
 			/*enable gpio wake system through interrupt*/
-			enable_irq_wake(ts->irq);
-			if (ts->new_set_irq_wake_support) {
-				return;
+			if (enable_irq_wake(ts->irq) == 0) {
+				ts->i2c_irq_wake_enabled = true;
+				if (ts->new_set_irq_wake_support)
+					return;
 			}
 		}
 	}
-	disable_irq(ts->irq);
+	if (!ts->i2c_irq_disabled) {
+		disable_irq(ts->irq);
+		ts->i2c_irq_disabled = true;
+	}
 }
 
 void tp_i2c_resume(struct touchpanel_data *ts)
 {
-	if (ts->black_gesture_support || ts->fingerprint_underscreen_support) {
-		if ((ts->gesture_enable & 0x01) == 1 || ts->fp_enable) {
-			/*disable gpio wake system through intterrupt*/
-			disable_irq_wake(ts->irq);
-			if (ts->new_set_irq_wake_support) {
-				goto OUT;
-			}
-		}
+	if (ts->i2c_irq_wake_enabled) {
+		disable_irq_wake(ts->irq);
+		ts->i2c_irq_wake_enabled = false;
 	}
-	enable_irq(ts->irq);
+	if (ts->i2c_irq_disabled) {
+		enable_irq(ts->irq);
+		ts->i2c_irq_disabled = false;
+	}
 
-OUT:
 	ts->i2c_ready = true;
 	if (ts->spurious_fp_support && ts->spuri_fp_touch.fp_trigger) {
 		wake_up_interruptible(&waiter);

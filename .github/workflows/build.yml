@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - plasma
+      - ci/touch-irq-suspend-fix
 
 jobs:
   build:
@@ -38,25 +39,27 @@ jobs:
           git fetch --depth=1 https://github.com/The-Anomalist/Singularity.git refs/tags/V17:refs/tags/V17
           git checkout -f refs/tags/V17
           git submodule update --init --recursive
-          git checkout origin/plasma -- drivers/input/touchscreen/oplus_touchscreen/Samsung/S6SY771/sec_drivers_s6sy771.c
-          git checkout origin/plasma -- drivers/input/touchscreen/oplus_touchscreen/touchpanel_common_driver.c
-          git checkout origin/plasma -- arch/arm64/boot/dts/vendor/oplus/instantnoodle/dsi-panel-oplus19101samsung-amb655uv01-1080-2400-90fps.dtsi
-          git checkout origin/plasma -- techpack/display/msm/dsi/dsi_display.c
-          git checkout origin/plasma -- techpack/display/msm/dsi/dsi_panel.c
-          git checkout origin/plasma -- techpack/display/msm/dsi/iris/dsi_iris5_timing_switch.c
-          git checkout origin/plasma -- techpack/display/oplus/oplus_ffl.c
-          git checkout origin/plasma -- techpack/display/oplus/oplus_ffl.h
-          git checkout origin/plasma -- techpack/display/oplus/oplus_onscreenfingerprint.c
-          git checkout origin/plasma -- techpack/display/oplus/oplus_display_private_api.c
-          git checkout origin/plasma -- techpack/display/oplus/oplus_adfr.c
-          git checkout origin/plasma -- techpack/display/oplus/oplus_display_panel_power.c
-          git checkout origin/plasma -- techpack/display/msm/sde/sde_crtc.c
-          git checkout origin/plasma -- techpack/display/msm/sde/sde_encoder.c
-          git checkout origin/plasma -- techpack/display/msm/sde/sde_encoder_phys_cmd.c
-          git checkout origin/plasma -- techpack/display/msm/dsi/dsi_panel.h
-          git checkout origin/plasma -- techpack/display/oplus/oplus_display_private_api.h
-          git checkout origin/plasma -- drivers/gpu/drm/drm_vblank.c
-          git checkout origin/plasma -- arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img
+          git checkout origin/ci/touch-irq-suspend-fix -- drivers/input/touchscreen/oplus_touchscreen/Samsung/S6SY771/sec_drivers_s6sy771.c
+          git checkout origin/ci/touch-irq-suspend-fix -- drivers/input/touchscreen/oplus_touchscreen/Samsung/S6SY771/sec_drivers_s6sy771.h
+          git checkout origin/ci/touch-irq-suspend-fix -- drivers/input/touchscreen/oplus_touchscreen/touchpanel_common_driver.c
+          git checkout origin/ci/touch-irq-suspend-fix -- drivers/input/touchscreen/oplus_touchscreen/touchpanel_common.h
+          git checkout origin/ci/touch-irq-suspend-fix -- arch/arm64/boot/dts/vendor/oplus/instantnoodle/dsi-panel-oplus19101samsung-amb655uv01-1080-2400-90fps.dtsi
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/msm/dsi/dsi_display.c
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/msm/dsi/dsi_panel.c
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/msm/dsi/iris/dsi_iris5_timing_switch.c
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/oplus/oplus_ffl.c
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/oplus/oplus_ffl.h
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/oplus/oplus_onscreenfingerprint.c
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/oplus/oplus_display_private_api.c
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/oplus/oplus_adfr.c
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/oplus/oplus_display_panel_power.c
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/msm/sde/sde_crtc.c
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/msm/sde/sde_encoder.c
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/msm/sde/sde_encoder_phys_cmd.c
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/msm/dsi/dsi_panel.h
+          git checkout origin/ci/touch-irq-suspend-fix -- techpack/display/oplus/oplus_display_private_api.h
+          git checkout origin/ci/touch-irq-suspend-fix -- drivers/gpu/drm/drm_vblank.c
+          git checkout origin/ci/touch-irq-suspend-fix -- arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img
           grep -Fq 'DRM_VBLANK_OFFDELAY_SAFE_MS' drivers/gpu/drm/drm_vblank.c
           test -s arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img
 
