@@ -940,17 +940,17 @@ static void sec_resume_sync(void *chip_data)
 	int ret = 0;
 	int i = 0;
 
-	if (chip_info->is_power_down) {
+	if (chip_info->is_power_down || sec_check_ready(chip_info) < 0) {
 		/*
 		 * reset() may have been skipped (e.g. fingerprint touch_state
-		 * set) while the panel was already powered down by MODE_SLEEP.
-		 * Power it up here instead of returning and leaving it dead.
+		 * set) while the panel was already powered down by MODE_SLEEP
+		 * or chip lost readiness in deep sleep. Power/re-init it here.
 		 */
-		TPD_INFO("%s: panel powered down, power it up first\n",
+		TPD_INFO("%s: panel powered down or not ready, force reset\n",
 			 __func__);
 		ret = sec_reset(chip_info);
-		if (chip_info->is_power_down) {
-			TPD_INFO("%s: power up failed (%d), skip sync\n",
+		if (chip_info->is_power_down || sec_check_ready(chip_info) < 0) {
+			TPD_INFO("%s: power up / check ready failed (%d), skip sync\n",
 				 __func__, ret);
 			return;
 		}

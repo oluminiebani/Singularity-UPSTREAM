@@ -9231,6 +9231,7 @@ static int tp_suspend(struct device *dev)
 	//step3:Release key && touch event before suspend
 	tp_btnkey_release(ts);
 	tp_touch_release(ts);
+	ts->fp_info.touch_state = 0;
 
 	//step4:cancel esd test
 	if (ts->esd_handle_support) {
