@@ -929,6 +929,18 @@ static int sec_reset(void *chip_data)
 	ret = touch_i2c_write_block(chip_info->client, SEC_CMD_SENSE_ON, 0, NULL);
 	TPD_INFO("%s: write sense on %s\n", __func__, (ret < 0) ? "failed" : "success");
 
+	/*
+	 * sec_power_control(false) disabled the IRQ via disable_irq_nosync()
+	 * when the panel entered MODE_SLEEP.  This reset path powers the chip
+	 * back up directly (without going through sec_power_control(true)),
+	 * so restore the matching enable here.  Without it the IRQ depth stays
+	 * at 1 forever and the panel is deaf after a screen-off sleep cycle.
+	 */
+	if (chip_info->irq_disabled) {
+		enable_irq(chip_info->client->irq);
+		chip_info->irq_disabled = false;
+	}
+
 	return ret;
 }
 
@@ -986,8 +998,17 @@ static void sec_resume_sync(void *chip_data)
 			 __func__);
 	TPD_INFO("%s: power mode=0x%02x retries=%d sense on %s\n",
 		 __func__, power_mode, i, (ret < 0) ? "failed" : "success");
-	/* IRQ ownership is restored by the common resume path after this. */
-	chip_info->irq_disabled = false;
+	/*
+	 * Match any IRQ disable that sec_power_control(false) applied.  The
+	 * common resume path only knows ts->i2c_irq_* and cannot restore this
+	 * peer-owned disable, so a blind flag clear here used to leak a
+	 * permanently masked IRQ.  If sec_reset() already restored it the flag
+	 * is clear and this is skipped (no unbalanced enable).
+	 */
+	if (chip_info->irq_disabled) {
+		enable_irq(chip_info->client->irq);
+		chip_info->irq_disabled = false;
+	}
 }
 
 static int sec_ftm_process(void *chip_data)
