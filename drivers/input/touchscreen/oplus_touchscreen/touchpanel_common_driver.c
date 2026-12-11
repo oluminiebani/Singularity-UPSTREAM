@@ -9377,6 +9377,24 @@ static void tp_resume(struct device *dev)
 		if (ts->int_mode == UNBANNABLE) {
 			mutex_lock(&ts->mutex);
 		}
+		/*
+		 * Keep PM wake/irq-depth balanced across the free+re-request
+		 * window.  A stale wake arm or disable depth here would make the
+		 * freshly requested IRQ unbalanced or leave wake armed on a freed
+		 * action.
+		 */
+		if (ts->i2c_irq_wake_enabled) {
+			disable_irq_wake(ts->irq);
+			ts->i2c_irq_wake_enabled = false;
+			TPD_INFO("%s: cleared stale irq wake before free_irq\n",
+				 __func__);
+		}
+		if (ts->i2c_irq_disabled) {
+			enable_irq(ts->irq);
+			ts->i2c_irq_disabled = false;
+			TPD_INFO("%s: cleared stale irq disable before free_irq\n",
+				 __func__);
+		}
 		free_irq(ts->irq, ts);
 		if (ts->int_mode == UNBANNABLE) {
 			mutex_unlock(&ts->mutex);
@@ -9669,6 +9687,23 @@ static void speedup_resume(struct work_struct *work)
 				     &start_time);
 	}
 
+	/* Honest post-resume sanity: confirm controller is ready (APP_MODE). */
+	if (!ts->is_suspended && ts->ts_ops && ts->ts_ops->check_ready) {
+		int ready = ts->ts_ops->check_ready(ts->chip_data);
+
+		if (ready < 0) {
+			TPD_INFO("%s: post-resume check_ready failed (%d), soft recover\n",
+				 __func__, ready);
+			if (ts->ts_ops->reset)
+				ts->ts_ops->reset(ts->chip_data);
+			if (ts->ts_ops->specific_resume_operate)
+				ts->ts_ops->specific_resume_operate(ts->chip_data);
+			ready = ts->ts_ops->check_ready(ts->chip_data);
+			TPD_INFO("%s: post-resume recovery %s (%d)\n", __func__,
+				 ready == 0 ? "ok" : "still-not-ready", ready);
+		}
+	}
+
 	//step7:Unlock  && exit
 	TPD_INFO("%s: end!\n", __func__);
 	mutex_unlock(&ts->mutex);
@@ -9809,22 +9844,33 @@ void tp_i2c_suspend(struct touchpanel_data *ts)
 	ts->i2c_ready = false;
 
 	/* Do not stack disable_irq()/enable_irq_wake() on repeated suspends */
-	if (ts->i2c_irq_disabled || ts->i2c_irq_wake_enabled)
+	if (ts->i2c_irq_disabled || ts->i2c_irq_wake_enabled) {
+		TPD_DEBUG("%s: skip (wake_armed=%d irq_disabled=%d gesture=%d fp=%d)\n",
+			  __func__, ts->i2c_irq_wake_enabled,
+			  ts->i2c_irq_disabled, ts->gesture_enable,
+			  ts->fp_enable);
 		return;
+	}
 
 	if (ts->black_gesture_support || ts->fingerprint_underscreen_support) {
 		if ((ts->gesture_enable & 0x01) == 1 || ts->fp_enable) {
 			/*enable gpio wake system through interrupt*/
 			if (enable_irq_wake(ts->irq) == 0) {
 				ts->i2c_irq_wake_enabled = true;
+				TPD_INFO("%s: armed wake (irq=%d gesture=%d fp=%d)\n",
+					 __func__, ts->irq, ts->gesture_enable,
+					 ts->fp_enable);
 				return;
 			}
-			TPD_INFO("%s: enable_irq_wake failed, disable irq\n",
-				 __func__);
+			TPD_INFO("%s: enable_irq_wake failed, disable irq (irq=%d gesture=%d fp=%d)\n",
+				 __func__, ts->irq, ts->gesture_enable,
+				 ts->fp_enable);
 		}
 	}
 	disable_irq(ts->irq);
 	ts->i2c_irq_disabled = true;
+	TPD_INFO("%s: disabled irq (irq=%d gesture=%d fp=%d)\n",
+		 __func__, ts->irq, ts->gesture_enable, ts->fp_enable);
 }
 
 void tp_i2c_resume(struct touchpanel_data *ts)
@@ -9837,9 +9883,11 @@ void tp_i2c_resume(struct touchpanel_data *ts)
 	if (ts->i2c_irq_wake_enabled) {
 		disable_irq_wake(ts->irq);
 		ts->i2c_irq_wake_enabled = false;
+		TPD_INFO("%s: disarmed wake (irq=%d)\n", __func__, ts->irq);
 	} else if (ts->i2c_irq_disabled) {
 		enable_irq(ts->irq);
 		ts->i2c_irq_disabled = false;
+		TPD_INFO("%s: re-enabled irq (irq=%d)\n", __func__, ts->irq);
 	}
 
 	ts->i2c_ready = true;

@@ -867,6 +867,89 @@ static int sec_check_ready(struct chip_data_s6sy771 *chip_info)
 	return 0;
 }
 
+static int sec_check_ready_op(void *chip_data)
+{
+	struct chip_data_s6sy771 *chip_info =
+		(struct chip_data_s6sy771 *)chip_data;
+
+	return sec_check_ready(chip_info);
+}
+
+static int sec_esd_handle(void *chip_data)
+{
+	struct chip_data_s6sy771 *chip_info =
+		(struct chip_data_s6sy771 *)chip_data;
+	struct touchpanel_data *ts = i2c_get_clientdata(chip_info->client);
+	int ret;
+	bool bad_state = false;
+
+	/*
+	 * Honest check: no "ok" from absence of touches. Verify only while
+	 * screen is active (not suspended/powered down/loading FW/irq storm).
+	 */
+	if (!ts || ts->is_suspended || ts->loading_fw || chip_info->is_power_down)
+		return 0;
+
+	/* While active there must be no wake arm and no disabled IRQ flags. */
+	if (ts->i2c_irq_wake_enabled || ts->i2c_irq_disabled ||
+	    chip_info->irq_disabled) {
+		TPD_INFO("%s: inconsistent irq/wake state wake=%d dis=%d sec_dis=%d irq=%d gpio=%d\n",
+			 __func__, ts->i2c_irq_wake_enabled,
+			 ts->i2c_irq_disabled, chip_info->irq_disabled, ts->irq,
+			 gpio_get_value(ts->hw_res.irq_gpio));
+		bad_state = true;
+	}
+
+	ret = sec_check_ready(chip_info);
+	if (ret == 0 && !bad_state)
+		return 0;
+
+	/* Stage 1 (light): drain stuck event queue, then re-check readiness. */
+	TPD_INFO("%s: stage1 check (ready=%d bad_state=%d gpio=%d)\n",
+		 __func__, ret, bad_state,
+		 gpio_get_value(ts->hw_res.irq_gpio));
+	if (ret < 0) {
+		sec_reset_event_stack(chip_info);
+		ret = sec_check_ready(chip_info);
+		if (ret == 0 && !bad_state) {
+			TPD_INFO("%s: recovered after event-stack drain\n",
+				 __func__);
+			return 0;
+		}
+	}
+
+	/* Stage 2: bounded soft recovery (no reset_gpio while powered). */
+	if (chip_info->recovery_count >= 3 &&
+	    time_before(jiffies, chip_info->last_recovery_jiffies + 30 * HZ)) {
+		TPD_INFO("%s: recovery cooldown active (%u/3)\n", __func__,
+			 chip_info->recovery_count);
+		return 0;
+	}
+	if (time_after(jiffies, chip_info->last_recovery_jiffies + 30 * HZ))
+		chip_info->recovery_count = 0;
+	chip_info->recovery_count++;
+	chip_info->last_recovery_jiffies = jiffies;
+
+	TPD_INFO("%s: stage2 soft-recovery #%u (ready=%d wake=%d dis=%d sec_dis=%d)\n",
+		 __func__, chip_info->recovery_count, ret,
+		 ts->i2c_irq_wake_enabled, ts->i2c_irq_disabled,
+		 chip_info->irq_disabled);
+
+	/*
+	 * sec_reset() on a powered panel does soft SENSE_ON only (no reset_gpio
+	 * toggle) - avoids panel damage while keeping recovery gentle.
+	 */
+	sec_reset(chip_info);
+	sec_resume_sync(chip_info);
+
+	ret = sec_check_ready(chip_info);
+	TPD_INFO("%s: recovery result %s (%d) wake=%d dis=%d sec_dis=%d\n",
+		 __func__, ret == 0 ? "ok" : "still-not-ready", ret,
+		 ts->i2c_irq_wake_enabled, ts->i2c_irq_disabled,
+		 chip_info->irq_disabled);
+	return 0;
+}
+
 static int sec_reset(void *chip_data)
 {
 	int ret = 0;
@@ -930,14 +1013,15 @@ static int sec_reset(void *chip_data)
 	TPD_INFO("%s: write sense on %s\n", __func__, (ret < 0) ? "failed" : "success");
 
 	/*
-	 * sec_power_control(false) disabled the IRQ via disable_irq_nosync()
-	 * when the panel entered MODE_SLEEP.  This reset path powers the chip
-	 * back up directly (without going through sec_power_control(true)),
-	 * so restore the matching enable here.  Without it the IRQ depth stays
-	 * at 1 forever and the panel is deaf after a screen-off sleep cycle.
+	 * Restore legacy sec-owned IRQ disable (if any). Common tp_i2c_* owns
+	 * IRQ disable/wake now; only enable when no common wake/disable is
+	 * active to avoid an unbalanced enable.
 	 */
 	if (chip_info->irq_disabled) {
-		enable_irq(chip_info->client->irq);
+		struct touchpanel_data *ts = i2c_get_clientdata(chip_info->client);
+
+		if (!(ts && (ts->i2c_irq_disabled || ts->i2c_irq_wake_enabled)))
+			enable_irq(chip_info->client->irq);
 		chip_info->irq_disabled = false;
 	}
 
@@ -1078,8 +1162,12 @@ static int sec_power_control(void *chip_data, bool enable)
 	int ret = 0;
 	struct chip_data_s6sy771 *chip_info =
 		(struct chip_data_s6sy771 *)chip_data;
+	struct touchpanel_data *ts = i2c_get_clientdata(chip_info->client);
 
-	TPD_INFO("%s enable :%d\n", __func__, enable);
+	TPD_INFO("%s enable=%d sec_irq_disabled=%d common_dis=%d common_wake=%d\n",
+		 __func__, enable, chip_info->irq_disabled,
+		 ts ? ts->i2c_irq_disabled : -1,
+		 ts ? ts->i2c_irq_wake_enabled : -1);
 	if (true == enable) {
 		tp_powercontrol_1v8(chip_info->hw_res, true);
 		sec_mdelay(1);
@@ -1101,10 +1189,14 @@ static int sec_power_control(void *chip_data, bool enable)
 			chip_info->irq_disabled = false;
 		}
 	} else {
-		if (!chip_info->irq_disabled) {
-			disable_irq_nosync(chip_info->client->irq);
-			chip_info->irq_disabled = true;
-		}
+		/*
+		 * Do NOT disable the physical IRQ here. IRQ disable/wake arming is
+		 * owned by the common tp_i2c_suspend/resume() path so there is a
+		 * single balanced owner. Disabling here too caused double-disable
+		 * depth and leaked masked IRQ across resume (touch dead after sleep).
+		 * sec_trigger_reason() already returns IRQ_IGNORE while powered down.
+		 */
+		chip_info->irq_disabled = false;
 
 		if (gpio_is_valid(chip_info->hw_res->reset_gpio)) {
 			TPD_INFO("Set the reset_gpio 0\n");
@@ -2264,6 +2356,7 @@ static struct oplus_touchpanel_operations sec_ops = {
 	.ftm_process = sec_ftm_process,
 	.get_vendor = sec_get_vendor,
 	.get_chip_info = sec_get_chip_info,
+	.check_ready = sec_check_ready_op,
 	.reset = sec_reset,
 	.specific_resume_operate = sec_resume_sync,
 	.power_control = sec_power_control,
@@ -2275,6 +2368,7 @@ static struct oplus_touchpanel_operations sec_ops = {
 	.mode_switch = sec_mode_switch,
 	//    .get_usb_state              = sec_get_usb_state,
 	//    .get_wireless_state         = sec_get_wireless_state,
+	.esd_handle = sec_esd_handle,
 	.set_touch_direction = sec_set_touch_direction,
 	.get_touch_direction = sec_get_touch_direction,
 	.enable_fingerprint = sec_enable_fingerprint_mode,
@@ -4340,9 +4434,15 @@ static int sec_tp_remove(struct i2c_client *client)
 static int sec_i2c_suspend(struct device *dev)
 {
 	struct touchpanel_data *ts = dev_get_drvdata(dev);
+	struct chip_data_s6sy771 *chip_info =
+		(struct chip_data_s6sy771 *)ts->chip_data;
 
-	TPD_INFO("%s: is called, irq status : %d .\n", __func__,
-		 gpio_get_value(ts->hw_res.irq_gpio));
+	TPD_INFO("%s: gpio=%d irq=%d wake_armed=%d irq_disabled=%d sec_irq_disabled=%d power_down=%d gesture=%d fp=%d\n",
+		 __func__, gpio_get_value(ts->hw_res.irq_gpio), ts->irq,
+		 ts->i2c_irq_wake_enabled, ts->i2c_irq_disabled,
+		 chip_info ? chip_info->irq_disabled : -1,
+		 chip_info ? chip_info->is_power_down : -1,
+		 ts->gesture_enable, ts->fp_enable);
 	tp_i2c_suspend(ts);
 
 	return 0;
@@ -4351,10 +4451,30 @@ static int sec_i2c_suspend(struct device *dev)
 static int sec_i2c_resume(struct device *dev)
 {
 	struct touchpanel_data *ts = dev_get_drvdata(dev);
+	struct chip_data_s6sy771 *chip_info =
+		(struct chip_data_s6sy771 *)ts->chip_data;
 
-	TPD_INFO("%s is called, irq status : %d .\n", __func__,
-		 gpio_get_value(ts->hw_res.irq_gpio));
+	TPD_INFO("%s: gpio=%d irq=%d wake_armed=%d irq_disabled=%d sec_irq_disabled=%d power_down=%d gesture=%d fp=%d\n",
+		 __func__, gpio_get_value(ts->hw_res.irq_gpio), ts->irq,
+		 ts->i2c_irq_wake_enabled, ts->i2c_irq_disabled,
+		 chip_info ? chip_info->irq_disabled : -1,
+		 chip_info ? chip_info->is_power_down : -1,
+		 ts->gesture_enable, ts->fp_enable);
 	tp_i2c_resume(ts);
+
+	/*
+	 * Reconcile sec-owned IRQ disable.  sec_power_control(false) (MODE_SLEEP)
+	 * disables the IRQ with its own flag/counter; the common tp_i2c_* path
+	 * only tracks ts->i2c_irq_*.  If both disabled, tp_i2c_resume restored
+	 * one depth and this restores the sec-owned depth while IRQ is still
+	 * requested (before fb resume may free/re-request it).
+	 */
+	if (chip_info && chip_info->irq_disabled &&
+	    !ts->i2c_irq_disabled && !ts->i2c_irq_wake_enabled) {
+		enable_irq(chip_info->client->irq);
+		chip_info->irq_disabled = false;
+		TPD_INFO("%s: restored sec-owned irq disable\n", __func__);
+	}
 
 	return 0;
 }

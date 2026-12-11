@@ -304,6 +304,8 @@ struct chip_data_s6sy771 {
 	u8 first_event[SEC_EVENT_BUFF_SIZE];
 	u32 last_gesture_sig;
 	unsigned long last_gesture_jiffies;
+	unsigned int recovery_count;
+	unsigned long last_recovery_jiffies;
 	u8 fingerprint_status;
 	int display_refresh_rate;
 	int *in_suspend;

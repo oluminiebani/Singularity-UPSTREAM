@@ -1045,6 +1045,7 @@ void log_buf_write(struct touchpanel_data *ts, u8 value);
 
 struct oplus_touchpanel_operations {
 	int (*get_chip_info)(void *chip_data); /*return 0:success;other:failed*/
+	int (*check_ready)(void *chip_data); /*return 0:APP_MODE ready; <0:not ready*/
 	int (*mode_switch)(void *chip_data, work_mode mode,
 			   bool flag); /*return 0:success;other:failed*/
 	int (*get_touch_points)(void *chip_data, struct point_info *points,
