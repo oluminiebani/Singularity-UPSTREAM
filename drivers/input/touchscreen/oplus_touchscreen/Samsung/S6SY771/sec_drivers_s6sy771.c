@@ -62,6 +62,7 @@ static int sec_read_mutual(struct chip_data_s6sy771 *chip_info, u8 type,
 static bool check_calibration(struct chip_data_s6sy771 *chip_info);
 static void sec_calibrate(struct seq_file *s, void *chip_data);
 static bool sec_get_cal_status(struct seq_file *s, void *chip_data);
+static int sec_reset_event_stack(struct chip_data_s6sy771 *chip_info);
 
 /**************************** end of function delcare*****************************************/
 
