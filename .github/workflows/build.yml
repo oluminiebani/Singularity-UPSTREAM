@@ -62,6 +62,19 @@ jobs:
           grep -Fq 'DRM_VBLANK_OFFDELAY_SAFE_MS' drivers/gpu/drm/drm_vblank.c
           test -s arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img
 
+      - name: Strip KernelSU / SUSFS (KSU-free test build)
+        run: |
+          set -e
+          rm -rf drivers/kernelsu KernelSU-Next
+          sed -i '/obj-\$(CONFIG_KSU) += kernelsu\//d' drivers/Makefile
+          sed -i '\#source "drivers/kernelsu/Kconfig"#d' drivers/Kconfig
+          sed -i '/^CONFIG_KSU/d' arch/arm64/configs/vendor/kona-perf_defconfig
+          sed -i '/^CONFIG_KSU/d' arch/arm64/configs/vendor/oplus.config
+          if grep -RqE '^CONFIG_KSU[A-Z0-9_]*=y' arch/arm64/configs/vendor/; then
+            echo "ERROR: CONFIG_KSU still enabled in defconfig"; exit 1
+          fi
+          echo "OK: KernelSU/SUSFS stripped from V17 base"
+
       - name: Build Kernel
         run: |
           export ARCH=arm64
@@ -79,6 +92,13 @@ jobs:
             CROSS_COMPILE="aarch64-linux-gnu-" \
             CROSS_COMPILE_ARM32="arm-linux-gnueabi-" \
             Image.gz dtbs
+
+      - name: Verify KSU-free config
+        run: |
+          if grep -nE 'CONFIG_KSU|SUSFS' out/.config; then
+            echo "ERROR: KSU/SUSFS present in out/.config"; exit 1
+          fi
+          echo "OK: no CONFIG_KSU*/SUSFS* in out/.config"
 
       - name: Package AnyKernel3 Zip
         run: |
