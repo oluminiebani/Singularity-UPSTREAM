@@ -281,8 +281,8 @@
 		touchpanel,max-num-support = <10>;
 		touchpanel,tx-rx-num = <16 36>;
 		earsense,tx-rx-num = <17 18>;
-		touchpanel,panel-coords = <1079 2399>;
-		touchpanel,display-coords = <1079 2399>;
+		touchpanel,panel-coords = <1080 2400>;
+		touchpanel,display-coords = <1080 2400>;
 		touchpanel,touchmajor-limit = <32 54>;
 
 		vid_len = <2>;
