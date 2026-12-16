@@ -63,6 +63,86 @@ jobs:
           grep -Fq 'DRM_VBLANK_OFFDELAY_SAFE_MS' drivers/gpu/drm/drm_vblank.c
           grep -Fq 'touchpanel,panel-coords = <1080 2400>;' arch/arm64/boot/dts/vendor/oplus/instantnoodle/kona-mtp.dtsi
           test -s arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          p = Path('arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img')
+          data = bytearray(p.read_bytes())
+          magic, total, hsize, esize, count, eoff, page, ver = struct.unpack_from('>8I', data, 0)
+          assert magic == 0xd7b7ab1e
+          props = {'touchpanel,panel-coords', 'touchpanel,display-coords'}
+          patched = {}
+          for i in range(count):
+              dsize, doff = struct.unpack_from('>II', data, eoff + i * esize)
+              blob = memoryview(data)[doff:doff + dsize]
+              fm, ftot, so, sso, rsv, fver, last, cpu, ssz, stsz = struct.unpack_from('>10I', blob, 0)
+              assert fm == 0xd00dfeed
+              strings = bytes(blob[sso:sso + ssz])
+              pos = so
+              while pos < so + stsz:
+                  tok = struct.unpack_from('>I', blob, pos)[0]
+                  pos += 4
+                  if tok == 1:
+                      end = bytes(blob).find(b'\0', pos)
+                      pos = (end + 1 + 3) & ~3
+                  elif tok == 2:
+                      continue
+                  elif tok == 3:
+                      ln, no = struct.unpack_from('>II', blob, pos)
+                      pos += 8
+                      end = strings.find(b'\0', no)
+                      name = strings[no:end].decode()
+                      if name in props and ln == 8:
+                          old = struct.unpack_from('>II', blob, pos)
+                          if old == (1079, 2399):
+                              struct.pack_into('>II', data, doff + pos, 1080, 2400)
+                              patched[i] = patched.get(i, 0) + 1
+                      pos = (pos + ln + 3) & ~3
+                  elif tok == 4:
+                      continue
+                  elif tok == 9:
+                      break
+                  else:
+                      raise SystemExit('bad FDT token in DTBO entry %d' % i)
+          assert patched, 'no DTBO touch coords patched'
+          p.write_bytes(data)
+          raw = p.read_bytes()
+          found = []
+          for i in range(count):
+              dsize, doff = struct.unpack_from('>II', raw, eoff + i * esize)
+              blob = memoryview(raw)[doff:doff + dsize]
+              so = struct.unpack_from('>I', blob, 8)[0]
+              sso = struct.unpack_from('>I', blob, 12)[0]
+              ssz = struct.unpack_from('>I', blob, 32)[0]
+              stsz = struct.unpack_from('>I', blob, 36)[0]
+              strings = bytes(blob[sso:sso + ssz])
+              pos = so
+              while pos < so + stsz:
+                  tok = struct.unpack_from('>I', blob, pos)[0]
+                  pos += 4
+                  if tok == 1:
+                      end = bytes(blob).find(b'\0', pos)
+                      pos = (end + 1 + 3) & ~3
+                  elif tok == 2:
+                      continue
+                  elif tok == 3:
+                      ln, no = struct.unpack_from('>II', blob, pos)
+                      pos += 8
+                      end = strings.find(b'\0', no)
+                      name = strings[no:end].decode()
+                      if name in props and ln == 8:
+                          found.append(struct.unpack_from('>II', blob, pos))
+                      pos = (pos + ln + 3) & ~3
+                  elif tok == 4:
+                      continue
+                  elif tok == 9:
+                      break
+                  else:
+                      raise SystemExit('bad FDT token in DTBO verify %d' % i)
+          assert (1079, 2399) not in found, 'old coords remain in DTBO'
+          assert found.count((1080, 2400)) >= 2, 'new coords missing in DTBO'
+          print('DTBO touch coords patched:', patched)
+          PY
 
       - name: Strip KernelSU / SUSFS (KSU-free test build)
         run: |
