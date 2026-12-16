@@ -426,52 +426,10 @@ error:
 
 int dsi_display_rearm_90hz_timing(struct dsi_display *display)
 {
-	int rc = 0;
-	int clk_off_rc;
-	struct dsi_display_mode *cur_mode;
-
 	if (!display || !display->panel)
 		return -EINVAL;
 
-	mutex_lock(&display->panel->panel_lock);
-	if (!display->panel->panel_initialized ||
-	    !display->panel->cur_mode ||
-	    display->panel->cur_mode->timing.refresh_rate != 90) {
-		mutex_unlock(&display->panel->panel_lock);
-		return 0;
-	}
-	if (get_oplus_display_power_status() != OPLUS_DISPLAY_POWER_ON) {
-		mutex_unlock(&display->panel->panel_lock);
-		return 0;
-	}
-
-	rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
-			DSI_CORE_CLK, DSI_CLK_ON);
-	if (rc) {
-		pr_err("[%s] failed to enable DSI core clocks, rc=%d\n",
-		       display->name, rc);
-		mutex_unlock(&display->panel->panel_lock);
-		return rc;
-	}
-
-	cur_mode = display->panel->cur_mode;
-	WRITE_ONCE(display->panel->oplus_priv.last_timing_switch_fps, 0);
-	rc = dsi_panel_send_initial_timing_switch_locked(display->panel);
-	clk_off_rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
-			DSI_CORE_CLK, DSI_CLK_OFF);
-	if (clk_off_rc)
-		pr_err("[%s] failed to disable DSI core clocks, rc=%d\n",
-		       display->name, clk_off_rc);
-	mutex_unlock(&display->panel->panel_lock);
-
-	if (rc)
-		pr_err("[%s] 90Hz watchdog rearm failed, rc=%d\n",
-		       display->name, rc);
-	else
-		pr_info("[%s] 90Hz watchdog rearmed timing switch (fps=%u)\n",
-			display->name,
-			cur_mode ? cur_mode->timing.refresh_rate : 0);
-	return rc;
+	return 0;
 }
 
 #ifndef OPLUS_BUG_STABILITY
