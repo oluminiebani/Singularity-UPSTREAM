@@ -43,6 +43,7 @@ jobs:
           git checkout origin/plasma -- drivers/input/touchscreen/oplus_touchscreen/touchpanel_common_driver.c
           git checkout origin/plasma -- drivers/input/touchscreen/oplus_touchscreen/touchpanel_common.h
           git checkout origin/plasma -- arch/arm64/boot/dts/vendor/oplus/instantnoodle/dsi-panel-oplus19101samsung-amb655uv01-1080-2400-90fps.dtsi
+          git checkout origin/plasma -- arch/arm64/boot/dts/vendor/oplus/instantnoodle/kona-mtp.dtsi
           git checkout origin/plasma -- techpack/display/msm/dsi/dsi_display.c
           git checkout origin/plasma -- techpack/display/msm/dsi/dsi_panel.c
           git checkout origin/plasma -- techpack/display/msm/dsi/iris/dsi_iris5_timing_switch.c
@@ -60,6 +61,7 @@ jobs:
           git checkout origin/plasma -- drivers/gpu/drm/drm_vblank.c
           git checkout origin/plasma -- arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img
           grep -Fq 'DRM_VBLANK_OFFDELAY_SAFE_MS' drivers/gpu/drm/drm_vblank.c
+          grep -Fq 'touchpanel,panel-coords = <1080 2400>;' arch/arm64/boot/dts/vendor/oplus/instantnoodle/kona-mtp.dtsi
           test -s arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img
 
       - name: Strip KernelSU / SUSFS (KSU-free test build)
