@@ -387,11 +387,17 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 	}
 
 	if (bl_lvl) {
+		int clk_off_rc;
 		int initial_switch_rc = dsi_panel_send_initial_timing_switch_locked(panel);
 
 		if (initial_switch_rc) {
 			DSI_ERR("[%s] failed to send initial 90Hz timing switch, rc=%d\n",
 				panel->name, initial_switch_rc);
+			clk_off_rc = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
+					DSI_CORE_CLK, DSI_CLK_OFF);
+			if (clk_off_rc)
+				DSI_ERR("[%s] failed to disable DSI core clocks, rc=%d\n",
+					dsi_display->name, clk_off_rc);
 			rc = initial_switch_rc;
 			goto error;
 		}
@@ -421,6 +427,7 @@ error:
 int dsi_display_rearm_90hz_timing(struct dsi_display *display)
 {
 	int rc = 0;
+	int clk_off_rc;
 	struct dsi_display_mode *cur_mode;
 
 	if (!display || !display->panel)
@@ -450,6 +457,11 @@ int dsi_display_rearm_90hz_timing(struct dsi_display *display)
 	cur_mode = display->panel->cur_mode;
 	WRITE_ONCE(display->panel->oplus_priv.last_timing_switch_fps, 0);
 	rc = dsi_panel_send_initial_timing_switch_locked(display->panel);
+	clk_off_rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
+			DSI_CORE_CLK, DSI_CLK_OFF);
+	if (clk_off_rc)
+		pr_err("[%s] failed to disable DSI core clocks, rc=%d\n",
+		       display->name, clk_off_rc);
 	mutex_unlock(&display->panel->panel_lock);
 
 	if (rc)
