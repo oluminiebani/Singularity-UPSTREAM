@@ -1091,7 +1091,10 @@ static void sec_resume_sync(void *chip_data)
 	 * is clear and this is skipped (no unbalanced enable).
 	 */
 	if (chip_info->irq_disabled) {
-		enable_irq(chip_info->client->irq);
+		struct touchpanel_data *ts = i2c_get_clientdata(chip_info->client);
+
+		if (!(ts && (ts->i2c_irq_disabled || ts->i2c_irq_wake_enabled)))
+			enable_irq(chip_info->client->irq);
 		chip_info->irq_disabled = false;
 	}
 }
@@ -2140,6 +2143,7 @@ static int sec_get_gesture_info(void *chip_data, struct gesture_info *gesture)
 static void sec_enable_fingerprint_mode(void *chip_data, uint32_t enable)
 {
 	int ret = -1;
+	int val;
 	int i = 0;
 	struct chip_data_s6sy771 *chip_info =
 		(struct chip_data_s6sy771 *)chip_data;
@@ -2150,35 +2154,53 @@ static void sec_enable_fingerprint_mode(void *chip_data, uint32_t enable)
 
 	if (enable == 1) {
 		for (i = 0; i < 10; i++) {
-			ret = touch_i2c_read_byte(chip_info->client,
+			val = touch_i2c_read_byte(chip_info->client,
 						  SEC_CMD_TOUCHHOLD_SWITCH);
-			ret |= 0x01;
+			if (val < 0) {
+				ret = val;
+				sec_mdelay(10);
+				continue;
+			}
 			ret = touch_i2c_write_byte(chip_info->client,
 						   SEC_CMD_TOUCHHOLD_SWITCH,
-						   ret);
+						   (u8)(val | 0x01));
+			if (ret < 0) {
+				sec_mdelay(10);
+				continue;
+			}
 			sec_mdelay(10);
-			ret = touch_i2c_read_byte(chip_info->client,
+			val = touch_i2c_read_byte(chip_info->client,
 						  SEC_CMD_TOUCHHOLD_SWITCH);
-			if (ret == 1)
+			if (val < 0) {
+				ret = val;
+				continue;
+			}
+			ret = val;
+			if (val == 1)
 				break;
 		}
 	} else if (enable == 0) {
-		ret = touch_i2c_read_byte(chip_info->client,
+		val = touch_i2c_read_byte(chip_info->client,
 					  SEC_CMD_TOUCHHOLD_SWITCH);
-		ret &= 0xFE;
-		ret = touch_i2c_write_byte(chip_info->client,
-					   SEC_CMD_TOUCHHOLD_SWITCH, ret);
+		if (val < 0) {
+			ret = val;
+		} else {
+			ret = touch_i2c_write_byte(chip_info->client,
+						   SEC_CMD_TOUCHHOLD_SWITCH,
+						   (u8)(val & 0xFE));
+		}
 		if (!*chip_info->in_suspend) {
 			for (i = 0; i < 20; i++) {
-				ret = touch_i2c_read_byte(
+				val = touch_i2c_read_byte(
 					chip_info->client,
 					SEC_CMD_SET_POWER_MODE);
-				if (0x00 == ret) {
+				if (val == 0x00) {
+					ret = val;
 					break;
 				}
-				touch_i2c_write_byte(chip_info->client,
-						     SEC_CMD_SET_POWER_MODE,
-						     0x00);
+				ret = touch_i2c_write_byte(chip_info->client,
+							   SEC_CMD_SET_POWER_MODE,
+							   0x00);
 				sec_mdelay(10);
 			}
 		}

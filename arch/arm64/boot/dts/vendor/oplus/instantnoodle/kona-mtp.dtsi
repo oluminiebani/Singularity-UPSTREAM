@@ -306,6 +306,7 @@
 		fingerprint_underscreen_support;
 		headset_pump_support;
 		pressure_report_support;
+		esd_handle_support;
 		irq_need_dev_resume_ok;
 		old_firmware_flag_check; /* for old lsi project */
 
