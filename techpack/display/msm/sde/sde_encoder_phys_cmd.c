@@ -22,10 +22,10 @@
 
 int dsi_display_rearm_90hz_timing(struct dsi_display *display);
 
-#define SDE_ENC_90HZ_SLOW_TE_NS		15800000ULL /* ~63Hz, catches 60Hz/58Hz */
+#define SDE_ENC_90HZ_SLOW_TE_NS		15000000ULL /* ~67Hz, catches 60Hz/58Hz and borderline drift */
 #define SDE_ENC_90HZ_FAST_TE_NS		20000000ULL /* ignore long idle gaps */
-#define SDE_ENC_90HZ_SLOW_TE_COUNT	4
-#define SDE_ENC_90HZ_REARM_COOLDOWN_NS	3000000000ULL /* 3s */
+#define SDE_ENC_90HZ_SLOW_TE_SCORE	4
+#define SDE_ENC_90HZ_REARM_COOLDOWN_NS	2000000000ULL /* 2s */
 
 static bool sde_encoder_phys_cmd_is_autorefresh_enabled(
 		struct sde_encoder_phys *phys_enc);
@@ -295,6 +295,7 @@ static void sde_encoder_phys_cmd_90hz_rearm_work(struct work_struct *work)
 	struct sde_encoder_phys *phys_enc;
 	struct drm_connector *conn;
 	struct dsi_display *display = NULL;
+	int rc;
 
 	mutex_lock(&sde_enc_90hz_lock);
 	phys_enc = sde_enc_90hz_rearm_phys;
@@ -305,8 +306,11 @@ static void sde_encoder_phys_cmd_90hz_rearm_work(struct work_struct *work)
 		if (conn)
 			display = (struct dsi_display *)sde_connector_get_display(conn);
 	}
-	if (display)
-		dsi_display_rearm_90hz_timing(display);
+	if (display) {
+		rc = dsi_display_rearm_90hz_timing(display);
+		if (rc)
+			pr_warn("[drm] 90Hz timing recovery work failed rc=%d\n", rc);
+	}
 
 	mutex_lock(&sde_enc_90hz_lock);
 	sde_enc_90hz_rearm_pending = false;
@@ -344,15 +348,20 @@ static void sde_encoder_phys_cmd_maybe_rearm_90hz(struct sde_encoder_phys *phys_
 		return;
 	}
 	delta_ns = ktime_to_ns(ktime_sub(ts, last));
-	if (delta_ns < (s64)SDE_ENC_90HZ_SLOW_TE_NS ||
-	    delta_ns > (s64)SDE_ENC_90HZ_FAST_TE_NS) {
+	if (delta_ns > (s64)SDE_ENC_90HZ_FAST_TE_NS) {
 		sde_enc_90hz_slow_te_count = 0;
 		mutex_unlock(&sde_enc_90hz_lock);
 		return;
 	}
+	if (delta_ns < (s64)SDE_ENC_90HZ_SLOW_TE_NS) {
+		if (sde_enc_90hz_slow_te_count > 0)
+			sde_enc_90hz_slow_te_count--;
+		mutex_unlock(&sde_enc_90hz_lock);
+		return;
+	}
 
-	sde_enc_90hz_slow_te_count++;
-	if (sde_enc_90hz_slow_te_count < SDE_ENC_90HZ_SLOW_TE_COUNT) {
+	sde_enc_90hz_slow_te_count += 2;
+	if (sde_enc_90hz_slow_te_count < SDE_ENC_90HZ_SLOW_TE_SCORE) {
 		mutex_unlock(&sde_enc_90hz_lock);
 		return;
 	}

@@ -6255,7 +6255,10 @@ int dsi_panel_send_initial_timing_switch_locked(struct dsi_panel *panel)
 	if (refresh_rate != 90 || last_fps == 90)
 		return 0;
 
-	rc = dsi_panel_do_timing_switch_locked(panel, refresh_rate, false);
+	/* Skip gamma rewrite here to avoid visible brightness flash on screen-on:
+	 * panel enable already wrote 90Hz gamma when needed.
+	 */
+	rc = dsi_panel_do_timing_switch_locked(panel, refresh_rate, true);
 	if (rc)
 		return rc;
 
