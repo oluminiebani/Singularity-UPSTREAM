@@ -6292,33 +6292,6 @@ int dsi_panel_recover_90hz_timing_locked(struct dsi_panel *panel)
 }
 
 
-int dsi_panel_recover_90hz_timing_locked(struct dsi_panel *panel)
-{
-	int rc = 0;
-	u32 refresh_rate = 0;
-
-	if (!panel || !panel->cur_mode)
-		return -EINVAL;
-
-	refresh_rate = panel->cur_mode->timing.refresh_rate;
-	if (refresh_rate != 90)
-		return 0;
-
-	/*
-	 * Force resend even if last_timing_switch_fps is already 90.
-	 * This recovers stale 60Hz pacing without gamma rewrite/flash.
-	 */
-	WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
-	rc = dsi_panel_do_timing_switch_locked(panel, refresh_rate, true);
-	if (rc)
-		return rc;
-
-	DSI_INFO("[%s] recovered 90Hz timing switch: fps=%u\n",
-		 panel->name, refresh_rate);
-	return 0;
-}
-
-
 int dsi_panel_post_enable(struct dsi_panel *panel)
 {
 	int rc = 0;
