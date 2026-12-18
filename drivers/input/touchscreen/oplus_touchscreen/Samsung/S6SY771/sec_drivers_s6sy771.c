@@ -962,11 +962,13 @@ static int sec_reset(void *chip_data)
 
 	was_power_down = chip_info->is_power_down;
 	if (!was_power_down) {
-		/* Avoid toggling reset_gpio on refurbished panel while
-		 * powered, just re-enable sense.
-		 */
+		ret = touch_i2c_write_block(chip_info->client, SEC_CMD_SOFT_RESET, 0, NULL);
+		if (ret < 0)
+			TPD_INFO("%s: soft reset cmd failed (%d), fallback to sense on\n", __func__, ret);
+		sec_mdelay(RESET_TO_NORMAL_TIME);
+		sec_wait_for_ready(chip_info, SEC_ACK_BOOT_COMPLETE);
 		ret = touch_i2c_write_block(chip_info->client, SEC_CMD_SENSE_ON, 0, NULL);
-		TPD_INFO("%s: soft sense on %s\n", __func__, (ret < 0) ? "failed" : "success");
+		TPD_INFO("%s: powered soft reset+sense on %s\n", __func__, (ret < 0) ? "failed" : "success");
 		return ret;
 	}
 
