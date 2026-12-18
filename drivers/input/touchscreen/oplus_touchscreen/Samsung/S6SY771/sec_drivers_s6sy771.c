@@ -937,9 +937,13 @@ static int sec_esd_handle(void *chip_data)
 		 chip_info->irq_disabled);
 
 	/*
-	 * sec_reset() on a powered panel does soft SENSE_ON only (no reset_gpio
-	 * toggle) - avoids panel damage while keeping recovery gentle.
+	 * Soft reset + SENSE_ON for powered panel. Avoid reset_gpio toggle.
 	 */
+	ret = touch_i2c_write_block(chip_info->client, SEC_CMD_SOFT_RESET, 0, NULL);
+	if (ret < 0)
+		TPD_INFO("%s: soft reset cmd failed (%d)\n", __func__, ret);
+	sec_mdelay(RESET_TO_NORMAL_TIME);
+	sec_wait_for_ready(chip_info, SEC_ACK_BOOT_COMPLETE);
 	sec_reset(chip_info);
 	sec_resume_sync(chip_info);
 
