@@ -10432,10 +10432,9 @@ irqreturn_t oplus_ccdetect_change_handler(int irq, void *data)
 	struct oplus_chg_chip *chip = data;
 	struct smb_charger *chg = &chip->pmic_spmi.smb5_chip->chg;
 
-	cancel_delayed_work_sync(&chg->ccdetect_work);
+	if (delayed_work_pending(&chg->ccdetect_work))
+		return IRQ_HANDLED;
 	vote(chg->awake_votable, CCDETECT_VOTER, true, 0);
-	//smblib_dbg(chg, PR_INTERRUPT, "Scheduling ccdetect work\n");
-	printk(KERN_ERR "[OPLUS_CHG][%s]: Scheduling ccdetect work!\n", __func__);
 	schedule_delayed_work(&chg->ccdetect_work, msecs_to_jiffies(CCDETECT_DELAY_MS));
 	return IRQ_HANDLED;
 }
