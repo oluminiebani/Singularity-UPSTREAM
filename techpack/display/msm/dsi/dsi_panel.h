@@ -430,6 +430,7 @@ int dsi_panel_enable(struct dsi_panel *panel);
 int dsi_panel_post_enable(struct dsi_panel *panel);
 
 int dsi_panel_send_initial_timing_switch_locked(struct dsi_panel *panel);
+int dsi_panel_recover_90hz_timing_locked(struct dsi_panel *panel);
 
 int dsi_panel_pre_disable(struct dsi_panel *panel);
 

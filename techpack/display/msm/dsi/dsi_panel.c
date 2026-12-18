@@ -6020,7 +6020,8 @@ int dsi_panel_fps_change(struct dsi_panel *panel)
 }
 
 static int dsi_panel_do_timing_switch_locked(struct dsi_panel *panel,
-					     u32 refresh_rate)
+					     u32 refresh_rate,
+					     bool recovery)
 {
 	int rc = 0;
 
@@ -6040,17 +6041,18 @@ static int dsi_panel_do_timing_switch_locked(struct dsi_panel *panel,
 		       panel->name, rc);
 	} else {
 		if (panel->cur_mode)
-			DSI_INFO("[%s] timing switch: fps=%u bitclk=%llu mdp_xfer=%u us\n",
+			DSI_INFO("[%s] timing switch: fps=%u bitclk=%llu mdp_xfer=%u us recovery=%d\n",
 				 panel->name, refresh_rate,
 				 (unsigned long long)panel->cur_mode->timing.clk_rate_hz,
 				 panel->cur_mode->priv_info ?
-				 panel->cur_mode->priv_info->mdp_transfer_time_us : 0);
+				 panel->cur_mode->priv_info->mdp_transfer_time_us : 0,
+				 recovery);
 	}
 
 	if (panel->oplus_priv.is_90fps_switch)
 		dsi_panel_fps_change(panel);
 #ifdef OPLUS_BUG_STABILITY
-	if (panel->oplus_priv.gamma_switch_enable)
+	if (!recovery && panel->oplus_priv.gamma_switch_enable)
 		gamma_switch(panel);
 #endif /*OPLUS_BUG_STABILITY*/
 
@@ -6091,7 +6093,7 @@ int dsi_panel_switch(struct dsi_panel *panel)
 		goto skip_switch;
 	}
 
-	rc = dsi_panel_do_timing_switch_locked(panel, refresh_rate);
+	rc = dsi_panel_do_timing_switch_locked(panel, refresh_rate, false);
 
 skip_switch:
 #ifdef OPLUS_FEATURE_ADFR
@@ -6253,7 +6255,7 @@ int dsi_panel_send_initial_timing_switch_locked(struct dsi_panel *panel)
 	if (refresh_rate != 90 || last_fps == 90)
 		return 0;
 
-	rc = dsi_panel_do_timing_switch_locked(panel, refresh_rate);
+	rc = dsi_panel_do_timing_switch_locked(panel, refresh_rate, false);
 	if (rc)
 		return rc;
 
@@ -6262,6 +6264,60 @@ int dsi_panel_send_initial_timing_switch_locked(struct dsi_panel *panel)
 
 	return 0;
 }
+
+int dsi_panel_recover_90hz_timing_locked(struct dsi_panel *panel)
+{
+	int rc = 0;
+	u32 refresh_rate = 0;
+
+	if (!panel || !panel->cur_mode)
+		return -EINVAL;
+
+	refresh_rate = panel->cur_mode->timing.refresh_rate;
+	if (refresh_rate != 90)
+		return 0;
+
+	/*
+	 * Force resend even if last_timing_switch_fps is already 90.
+	 * This recovers stale 60Hz pacing without gamma rewrite/flash.
+	 */
+	WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
+	rc = dsi_panel_do_timing_switch_locked(panel, refresh_rate, true);
+	if (rc)
+		return rc;
+
+	DSI_INFO("[%s] recovered 90Hz timing switch: fps=%u\n",
+		 panel->name, refresh_rate);
+	return 0;
+}
+
+
+int dsi_panel_recover_90hz_timing_locked(struct dsi_panel *panel)
+{
+	int rc = 0;
+	u32 refresh_rate = 0;
+
+	if (!panel || !panel->cur_mode)
+		return -EINVAL;
+
+	refresh_rate = panel->cur_mode->timing.refresh_rate;
+	if (refresh_rate != 90)
+		return 0;
+
+	/*
+	 * Force resend even if last_timing_switch_fps is already 90.
+	 * This recovers stale 60Hz pacing without gamma rewrite/flash.
+	 */
+	WRITE_ONCE(panel->oplus_priv.last_timing_switch_fps, 0);
+	rc = dsi_panel_do_timing_switch_locked(panel, refresh_rate, true);
+	if (rc)
+		return rc;
+
+	DSI_INFO("[%s] recovered 90Hz timing switch: fps=%u\n",
+		 panel->name, refresh_rate);
+	return 0;
+}
+
 
 int dsi_panel_post_enable(struct dsi_panel *panel)
 {
