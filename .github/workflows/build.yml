@@ -59,8 +59,31 @@ jobs:
           git checkout origin/plasma -- techpack/display/msm/dsi/dsi_panel.h
           git checkout origin/plasma -- techpack/display/oplus/oplus_display_private_api.h
           git checkout origin/plasma -- drivers/gpu/drm/drm_vblank.c
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('drivers/power/oplus/charger_ic/oplus_battery_msm8250.c')
+          s = p.read_text()
+          start = s.index('irqreturn_t oplus_ccdetect_change_handler')
+          end = s.index('\n}', start) + 2
+          old = s[start:end]
+          assert 'cancel_delayed_work_sync(&chg->ccdetect_work);' in old
+          assert 'Scheduling ccdetect work!' in old
+          new = '''irqreturn_t oplus_ccdetect_change_handler(int irq, void *data)
+          {
+          \tstruct oplus_chg_chip *chip = data;
+          \tstruct smb_charger *chg = &chip->pmic_spmi.smb5_chip->chg;
+          
+          \tif (delayed_work_pending(&chg->ccdetect_work))
+          \t\treturn IRQ_HANDLED;
+          \tvote(chg->awake_votable, CCDETECT_VOTER, true, 0);
+          \tschedule_delayed_work(&chg->ccdetect_work, msecs_to_jiffies(CCDETECT_DELAY_MS));
+          \treturn IRQ_HANDLED;
+          }'''
+          p.write_text(s[:start] + new + s[end:])
+          PY
           git checkout origin/plasma -- arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img
           grep -Fq 'DRM_VBLANK_OFFDELAY_SAFE_MS' drivers/gpu/drm/drm_vblank.c
+          grep -Fq 'if (delayed_work_pending(&chg->ccdetect_work))' drivers/power/oplus/charger_ic/oplus_battery_msm8250.c
           grep -Fq 'touchpanel,panel-coords = <1080 2400>;' arch/arm64/boot/dts/vendor/oplus/instantnoodle/kona-mtp.dtsi
           test -s arch/arm64/boot/dts/vendor/oplus/dtbo-op8-working-gamma.img
           python3 - <<'PY'
