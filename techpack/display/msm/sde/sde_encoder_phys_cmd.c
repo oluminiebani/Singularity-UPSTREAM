@@ -22,10 +22,10 @@
 
 int dsi_display_rearm_90hz_timing(struct dsi_display *display);
 
-#define SDE_ENC_90HZ_SLOW_TE_NS		15800000ULL /* ~63Hz lower bound; catches real 60Hz (16.67ms) */
-#define SDE_ENC_90HZ_FAST_TE_NS		17800000ULL /* ~56Hz upper bound; ignore idle/jank gaps */
-#define SDE_ENC_90HZ_SLOW_TE_SCORE	8 /* 4 consecutive 60Hz TE intervals */
-#define SDE_ENC_90HZ_REARM_COOLDOWN_NS	30000000000ULL /* 30s */
+#define SDE_ENC_90HZ_SLOW_TE_NS		16100000ULL /* ~62Hz lower bound; catches real 60Hz (16.67ms) */
+#define SDE_ENC_90HZ_FAST_TE_NS		17300000ULL /* ~58Hz upper bound; ignore idle/jank gaps */
+#define SDE_ENC_90HZ_SLOW_TE_SCORE	24 /* ~12 consecutive 60Hz TE intervals */
+#define SDE_ENC_90HZ_REARM_COOLDOWN_NS	120000000000ULL /* 30s */
 
 static bool sde_encoder_phys_cmd_is_autorefresh_enabled(
 		struct sde_encoder_phys *phys_enc);
