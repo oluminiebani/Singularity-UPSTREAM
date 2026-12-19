@@ -961,6 +961,8 @@ static int sec_reset(void *chip_data)
 {
 	int ret = 0;
 	int soft_ret = 0;
+	int i = 0;
+	int status = -1;
 	bool was_power_down;
 	struct chip_data_s6sy771 *chip_info =
 		(struct chip_data_s6sy771 *)chip_data;
@@ -975,8 +977,14 @@ static int sec_reset(void *chip_data)
 							 SEC_CMD_SOFT_RESET, 0, NULL);
 			if (soft_ret >= 0) {
 				sec_mdelay(RESET_TO_NORMAL_TIME);
-				sec_wait_for_ready(chip_info,
-						   SEC_ACK_BOOT_COMPLETE);
+				for (i = 0; i < 10; i++) {
+					status = touch_i2c_read_byte(
+						chip_info->client,
+						SEC_READ_BOOT_STATUS);
+					if (status == SEC_STATUS_APP_MODE)
+						break;
+					sec_mdelay(10);
+				}
 				chip_info->gesture_active = false;
 			} else {
 				TPD_INFO("%s: soft reset failed (%d)\n",
