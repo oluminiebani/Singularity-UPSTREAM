@@ -297,6 +297,7 @@ struct chip_data_s6sy771 {
 	u8 boot_ver[3];
 	bool is_power_down;
 	bool irq_disabled;
+	bool gesture_active;
 	struct hw_resource *hw_res;
 	bool cal_needed;
 	uint32_t flash_page_size;

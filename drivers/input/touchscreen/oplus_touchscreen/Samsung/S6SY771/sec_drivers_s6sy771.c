@@ -90,6 +90,7 @@ static int sec_enable_black_gesture(struct chip_data_s6sy771 *chip_info,
 		__func__, enable, single_tap_support_b, ear_sense_support_b);
 
 	if (enable) {
+		chip_info->gesture_active = true;
 		if (single_tap_support_b) {
 			touch_i2c_write_word(chip_info->client,
 					     SEC_CMD_WAKEUP_GESTURE_MODE,
@@ -118,6 +119,7 @@ static int sec_enable_black_gesture(struct chip_data_s6sy771 *chip_info,
 		}
 #endif // end of CONFIG_OPLUS_TP_APK
 	} else {
+		chip_info->gesture_active = false;
 		touch_i2c_write_word(chip_info->client,
 				     SEC_CMD_WAKEUP_GESTURE_MODE, 0x0000);
 		if (chip_info->fingerprint_status != FINGERPRINT_DOWN_DETECT ||
@@ -958,19 +960,32 @@ static int sec_esd_handle(void *chip_data)
 static int sec_reset(void *chip_data)
 {
 	int ret = 0;
+	int soft_ret = 0;
 	bool was_power_down;
 	struct chip_data_s6sy771 *chip_info =
 		(struct chip_data_s6sy771 *)chip_data;
 
-	TPD_INFO("%s is called (power_down=%d)\n", __func__, chip_info->is_power_down);
+	TPD_INFO("%s is called (power_down=%d gesture=%d)\n", __func__,
+		 chip_info->is_power_down, chip_info->gesture_active);
 
 	was_power_down = chip_info->is_power_down;
 	if (!was_power_down) {
-		/* Avoid toggling reset_gpio on refurbished panel while
-		 * powered, just re-enable sense.
-		 */
+		if (chip_info->gesture_active) {
+			soft_ret = touch_i2c_write_block(chip_info->client,
+							 SEC_CMD_SOFT_RESET, 0, NULL);
+			if (soft_ret >= 0) {
+				sec_mdelay(RESET_TO_NORMAL_TIME);
+				sec_wait_for_ready(chip_info,
+						   SEC_ACK_BOOT_COMPLETE);
+				chip_info->gesture_active = false;
+			} else {
+				TPD_INFO("%s: soft reset failed (%d)\n",
+					 __func__, soft_ret);
+			}
+		}
 		ret = touch_i2c_write_block(chip_info->client, SEC_CMD_SENSE_ON, 0, NULL);
-		TPD_INFO("%s: soft sense on %s\n", __func__, (ret < 0) ? "failed" : "success");
+		TPD_INFO("%s: soft sense on %s (soft_reset=%d)\n", __func__,
+			 (ret < 0) ? "failed" : "success", soft_ret);
 		return ret;
 	}
 
